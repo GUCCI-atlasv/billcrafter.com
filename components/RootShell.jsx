@@ -75,7 +75,7 @@ export const sharedMetadata = {
   metadataBase: new URL("https://billcrafter.com"),
   other: { "google-adsense-account": "ca-pub-8028325929767359" },
   title: {
-    default: "BillCrafter — Free Invoice Generator",
+    default: "Free Online Invoice Generator — Create & Download PDF | BillCrafter",
     template: "%s — BillCrafter",
   },
   description:

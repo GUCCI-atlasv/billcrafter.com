@@ -89,7 +89,7 @@ export async function GET(request) {
     return fail("backend");
   }
   const sid = await createSession(env, user);
-  const headers = new Headers({ Location: `${baseUrl}/invoicemanager` });
+  const headers = new Headers({ Location: `${baseUrl}/invoicemanager${user.isNew ? "?signup=google" : ""}` });
   headers.append("set-cookie", sessionCookie(sid));
   headers.append("set-cookie", clearState);
   headers.append("set-cookie", clearFlow);

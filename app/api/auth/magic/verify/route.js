@@ -30,6 +30,6 @@ export async function GET(request) {
   const sid = await createSession(env, user);
   return new Response(null, {
     status: 302,
-    headers: { Location: `${origin}/invoicemanager`, "set-cookie": sessionCookie(sid) },
+    headers: { Location: `${origin}/invoicemanager${user.isNew ? "?signup=magic_link" : ""}`, "set-cookie": sessionCookie(sid) },
   });
 }

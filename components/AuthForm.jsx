@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogoMark } from "./Logo";
 import { setUser } from "@/lib/auth";
+import { trackEvent } from "@/lib/analytics";
 
 const ERR_MAP = {
   google_not_configured: "Google sign-in isn’t configured yet. Use a magic link or password.",
@@ -63,7 +64,10 @@ export default function AuthForm({ mode = "login" }) {
     try {
       const res = await fetch(`/api/auth/${isSignup ? "register" : "login"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: em, password }) });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) { setUser({ email: em, plan: data.user?.plan || "free" }); router.push("/invoicemanager"); return; }
+      if (res.ok && data.ok) {
+        if (isSignup) trackEvent("sign_up", { method: "password", trigger_source: "signup_page" });
+        setUser({ email: em, plan: data.user?.plan || "free" }); router.push("/invoicemanager"); return;
+      }
       if (res.status === 503) { setUser({ email: em, plan: "free" }); router.push("/invoicemanager"); return; }
       const map = { email_taken: "That email is already registered. Log in instead.", invalid_credentials: "Wrong email or password.", weak_password: "Password must be at least 6 characters." };
       setErr(map[data.error] || "Something went wrong. Please try again.");

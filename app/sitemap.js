@@ -68,7 +68,7 @@ export default function sitemap() {
     url: `${BASE}/${v.slug}`,
     priority: 0.8,
     changeFrequency: "monthly",
-    lastModified: VERTICALS_LASTMOD,
+    lastModified: v.updated ? new Date(`${v.updated}T00:00:00Z`) : VERTICALS_LASTMOD,
   }));
   const templates = TEMPLATES.map((t) => ({
     url: `${BASE}/templates/${t.slug}`,

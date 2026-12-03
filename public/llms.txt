@@ -55,6 +55,7 @@
 - Contractor: https://billcrafter.com/contractor-invoice-generator
 - Contractor & handyman estimate: https://billcrafter.com/contractor-estimate-generator
 - Handyman: https://billcrafter.com/handyman-invoice-template
+- Handyman receipt: https://billcrafter.com/handyman-receipt-template
 - Consulting: https://billcrafter.com/consulting-invoice-generator
 - Small business: https://billcrafter.com/small-business-invoice-generator
 - Photography: https://billcrafter.com/photography-invoice-template

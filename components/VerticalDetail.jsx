@@ -38,21 +38,24 @@ export default function VerticalDetail({ v }) {
   );
   const workflowSlugs = new Set(workflowCards.map((c) => c.slug).filter(Boolean));
 
-  // Pair same-intent vertical pages first (e.g. /receipt-maker <-> /rent-receipt-maker),
-  // then fill remaining slots by deterministic rotation across VERTICALS so no
-  // guide is ever orphaned.
+  // Explicit `related` pages first (same trade, other document type), then
+  // same-intent pages (e.g. /receipt-maker <-> /rent-receipt-maker), then a
+  // deterministic rotation across VERTICALS so no guide is ever orphaned.
   const idx = VERTICALS.findIndex((x) => x.slug === v.slug);
+  const pinned = (v.related || [])
+    .map((s) => VERTICALS.find((x) => x.slug === s))
+    .filter((x) => x && !workflowSlugs.has(x.slug));
   const sameType = VERTICALS.filter(
-    (x) => x.slug !== v.slug && !workflowSlugs.has(x.slug) && x.type === v.type
+    (x) => x.slug !== v.slug && !workflowSlugs.has(x.slug) && x.type === v.type && !pinned.includes(x)
   );
   const rotated = [];
-  for (let step = 1; step < VERTICALS.length && sameType.length + rotated.length < 8; step++) {
+  for (let step = 1; step < VERTICALS.length && pinned.length + sameType.length + rotated.length < 8; step++) {
     const cand = VERTICALS[(idx + step) % VERTICALS.length];
     if (cand.slug === v.slug || workflowSlugs.has(cand.slug)) continue;
-    if (sameType.some((s) => s.slug === cand.slug)) continue;
+    if (pinned.includes(cand) || sameType.some((s) => s.slug === cand.slug)) continue;
     rotated.push(cand);
   }
-  const others = [...sameType, ...rotated].slice(0, 8);
+  const others = [...pinned, ...sameType, ...rotated].slice(0, 8);
   const noun = v.type === "invoice" ? "invoice" : v.type;
   const Noun = noun[0].toUpperCase() + noun.slice(1);
 

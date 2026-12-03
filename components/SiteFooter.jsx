@@ -11,6 +11,7 @@ const INDUSTRIES = [
   ["/contractor-invoice-generator", "Contractor"],
   ["/contractor-estimate-generator", "Contractor estimate"],
   ["/handyman-invoice-template", "Handyman"],
+  ["/handyman-receipt-template", "Handyman receipt"],
   ["/rent-receipt-maker", "Rent receipt"],
   ["/freelance-design-quote-generator", "Design & photo quote"],
   ["/consulting-invoice-generator", "Consulting"],

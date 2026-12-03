@@ -803,15 +803,18 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     if (!authPass || authPass.length < 6) { alert("Password must be at least 6 characters."); return; }
     setAuthBusy(true);
     try {
+      let isNewAccount = false;
       let r = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: authPass }) });
       if (r.status === 401) {
         // No matching account -> create one automatically.
         r = await fetch("/api/auth/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: authPass }) });
         if (r.status === 409) { alert("That email is already registered — the password doesn't match."); setAuthBusy(false); return; }
+        isNewAccount = true;
       }
       if (r.ok) {
         const d = await r.json().catch(() => ({}));
         const u = d.user || { email, plan: "free" };
+        if (isNewAccount) trackEvent("sign_up", { method: "password", trigger_source: "editor" });
         persistUser(u); setUser(u); setAuthOpen(false); setAuthPass("");
         doSaveInvoice(); flash("Signed in"); setDrawerOpen(true); syncUsage();
       } else if (r.status === 503) { alert("Accounts aren’t available on this server yet."); }

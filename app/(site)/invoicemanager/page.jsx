@@ -12,6 +12,23 @@ import { listKind, createKind, updateKind, removeKind } from "@/lib/api";
 import { readLogoFile } from "@/lib/logo";
 import RecurringPane from "@/components/RecurringPane";
 import ReviewCta from "@/components/ReviewCta";
+import { trackEvent } from "@/lib/analytics";
+
+// Google and magic-link sign-ups finish server-side and land here with
+// ?signup=<method>. gtag loads afterInteractive, so wait briefly for it.
+function reportServerSignup() {
+  const params = new URLSearchParams(window.location.search);
+  const method = params.get("signup");
+  if (method !== "google" && method !== "magic_link") return;
+  params.delete("signup");
+  const qs = params.toString();
+  window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
+  let tries = 20;
+  (function send() {
+    if (typeof window.gtag === "function" || tries-- <= 0) trackEvent("sign_up", { method });
+    else setTimeout(send, 250);
+  })();
+}
 
 const NAV = [["dashboard", "Dashboard"], ["invoices", "Invoices"], ["recurring", "Recurring"], ["clients", "Clients"], ["items", "Items & services"], ["profile", "Business profile"]];
 
@@ -46,6 +63,7 @@ export default function Dashboard() {
       if (!u) u = getUser();
       if (!u) { router.replace("/login"); return; }
       setUser(u); setUserState(u);
+      reportServerSignup();
       const [clients, items, profiles, invoices] = await Promise.all([
         listKind(u.email, "clients"), listKind(u.email, "items"), listKind(u.email, "profiles"), listKind(u.email, "invoices"),
       ]);

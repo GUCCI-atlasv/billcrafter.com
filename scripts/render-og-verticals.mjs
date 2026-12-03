@@ -24,7 +24,7 @@ const CLIENTS = {
   tutoring: "The Nguyen Family", catering: "Vertex Corp Events",
   receipt: "Northwind Co.", quote: "Apex Retail Group",
   contractorestimate: "The Alvarez Residence", rentreceipt: "Apt 4B — Jordan Park",
-  designquote: "Lumen Skincare Co.",
+  designquote: "Lumen Skincare Co.", handymanreceipt: "The Alvarez Residence",
 };
 
 const h = (type, props, ...children) => ({
