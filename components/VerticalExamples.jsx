@@ -1,7 +1,8 @@
 "use client";
 
-// Page-unique, interactive industry examples & decision tables for the top 3
-// organic landing pages (`/estimate-generator`, `/quote-generator`, `/receipt-maker`).
+// Page-unique, interactive industry examples & decision tables for the top
+// organic landing pages (`/estimate-generator`, `/quote-generator`,
+// `/receipt-maker`, `/bill-generator`).
 // Clicking "Use this example in editor" dispatches `bc:load-example` so the live
 // WYSIWYG sheet above pre-fills immediately without a page reload.
 
@@ -137,6 +138,102 @@ const RECEIPT_EXAMPLES = [
   },
 ];
 
+const BILL_EXAMPLES = [
+  {
+    title: "Retail Sale Bill (Shop Counter)",
+    tag: "Itemized · Sales Tax 8.25%",
+    total: "$242.97",
+    note: "Due on receipt · 30-day returns with this bill",
+    lines: [
+      ["Cordless drill kit, 20V", "$129.00"],
+      ["LED shop light × 2 @ $34.99", "$69.98"],
+      ["Wood screws, 1 lb box × 3 @ $8.49", "$25.47"],
+    ],
+    snapshot: {
+      type: "invoice",
+      tpl: "compact",
+      currency: "USD",
+      items: [
+        { desc: "Cordless drill kit, 20V", detail: "2 batteries + charger", qty: 1, rate: 129, tax: true },
+        { desc: "LED shop light, 4 ft", detail: "5,000 lumens, linkable", qty: 2, rate: 34.99, tax: true },
+        { desc: "Wood screws, 1 lb box", detail: "#8 × 1-1/4\"", qty: 3, rate: 8.49, tax: true },
+      ],
+      adj: { taxRate: 8.25, discVal: 0, discType: "pct", shipping: 0, paid: 0, depositVal: 0, depositType: "pct" },
+      f: {
+        fromName: "Riverbend Hardware & Supply",
+        fromDetails: "1180 Main St, Boise, ID 83702 · (555) 410-2280",
+        toName: "Walk-in customer",
+        toDetails: "",
+        invNo: "BILL-2026-0412",
+        payNote: "Cash, card, or tap to pay at the counter",
+        notes: "Payment due on receipt. Returns accepted within 30 days with this bill.",
+      },
+    },
+  },
+  {
+    title: "Service Bill (Computer Repair)",
+    tag: "Labor + Taxed Parts",
+    total: "$264.23",
+    note: "Net 7 · Tax on parts only (7%)",
+    lines: [
+      ["Diagnostic & data check", "$49.00"],
+      ["Repair labor (1.5 hrs @ $80)", "$120.00"],
+      ["1 TB SSD + migration (taxed)", "$89.00"],
+    ],
+    snapshot: {
+      type: "invoice",
+      tpl: "modern",
+      currency: "USD",
+      items: [
+        { desc: "Diagnostic & data check", detail: "Hardware scan, drive health report", qty: 1, rate: 49, tax: false },
+        { desc: "Repair labor", detail: "Drive replacement, OS migration, testing", qty: 1.5, rate: 80, tax: false },
+        { desc: "1 TB SSD", detail: "Replaces failing 500 GB hard drive", qty: 1, rate: 89, tax: true },
+      ],
+      adj: { taxRate: 7, discVal: 0, discType: "pct", shipping: 0, paid: 0, depositVal: 0, depositType: "pct" },
+      f: {
+        fromName: "Northgate Computer Repair",
+        fromDetails: "52 Northgate Plaza, Raleigh, NC 27609\nhelp@northgaterepair.example",
+        toName: "Priya Raman",
+        toDetails: "priya.raman@example.com",
+        invNo: "BILL-2026-0187",
+        payNote: "Card or bank transfer within 7 days",
+        notes: "Old drive returned to the customer. 90-day warranty on labor; SSD covered by the manufacturer's 5-year warranty.",
+      },
+    },
+  },
+  {
+    title: "Catering Bill With Deposit Paid",
+    tag: "30% Paid · Balance Due",
+    total: "$697.50 paid of $2,325.00",
+    note: "Shows the $1,627.50 balance due before the event",
+    lines: [
+      ["Buffet catering, 60 guests @ $32", "$1,920.00"],
+      ["Bartender service (5 hrs @ $45)", "$225.00"],
+      ["Tables, linens & chafing dishes", "$180.00"],
+    ],
+    snapshot: {
+      type: "invoice",
+      tpl: "elegant",
+      currency: "USD",
+      items: [
+        { desc: "Buffet catering", detail: "Two mains, three sides, dessert · 60 guests", qty: 60, rate: 32, tax: false },
+        { desc: "Bartender service", detail: "Licensed bartender, 5 hours", qty: 5, rate: 45, tax: false },
+        { desc: "Equipment rental", detail: "Tables, linens & chafing dishes", qty: 1, rate: 180, tax: false },
+      ],
+      adj: { taxRate: 0, discVal: 0, discType: "pct", shipping: 0, paid: 697.5, depositVal: 0, depositType: "pct" },
+      f: {
+        fromName: "Coastline Event Catering",
+        fromDetails: "300 Harbor Blvd, Tampa, FL 33602\nevents@coastlinecatering.example",
+        toName: "Lena Ortiz",
+        toDetails: "Ortiz family reunion · Saturday, June 13",
+        invNo: "BILL-2026-0233",
+        payNote: "Bank transfer or card — balance due 7 days before the event",
+        notes: "30% booking deposit of $697.50 received with thanks. Remaining balance of $1,627.50 due 7 days before the event.",
+      },
+    },
+  },
+];
+
 function loadIntoEditor(snapshot) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("bc:load-example", { detail: { snapshot } }));
@@ -262,6 +359,115 @@ export default function VerticalExamples({ slug }) {
           </p>
         </div>
       </section>
+    );
+  }
+
+  if (slug === "bill-generator") {
+    return (
+      <>
+        <section className="band alt" id="examples">
+          <div className="wrap">
+            <div className="eyebrow">Ready-to-use bill examples</div>
+            <h2>Start from a shop, service or event bill in one click.</h2>
+            <p className="lead" style={{ maxWidth: 700 }}>
+              Load an example into the editor above, change the names and amounts, and download the bill as a PDF.
+              Totals and tax recalculate as you type.
+            </p>
+            <div className="vex-grid">
+              {BILL_EXAMPLES.map((ex) => (
+                <div className="vex-card" key={ex.title}>
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                      <h3 style={{ fontSize: 16.5 }}>{ex.title}</h3>
+                      <span className="badge">{ex.tag}</span>
+                    </div>
+                    <div className="vex-lines">
+                      {ex.lines.map(([l, r]) => (
+                        <div className="vex-line" key={l}>
+                          <span>{l}</span>
+                          <strong>{r}</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="vex-total">
+                      <span>Bill total</span>
+                      <span>{ex.total}</span>
+                    </div>
+                    <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{ex.note}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-line btn-sm"
+                    onClick={() => loadIntoEditor(ex.snapshot)}
+                  >
+                    Use this bill in editor ↑
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="band" id="comparison">
+          <div className="wrap">
+            <div className="eyebrow">Bill vs. Invoice vs. Receipt</div>
+            <h2>Which one should you hand the customer?</h2>
+            <p className="lead" style={{ maxWidth: 720 }}>
+              A bill and an invoice are the same document used in different settings. A receipt is different: it
+              comes after payment, not before.
+            </p>
+            <div className="guide-table-wrap" style={{ marginTop: 22 }}>
+              <table className="guide-table">
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>Bill (This Tool)</th>
+                    <th>Invoice</th>
+                    <th>Receipt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="is-pick">
+                    <td><strong>When it is given</strong></td>
+                    <td>At the counter or right after the job, usually face to face</td>
+                    <td>After delivery, usually by email, business to business</td>
+                    <td>After the customer has paid</td>
+                  </tr>
+                  <tr>
+                    <td><strong>What it asks for</strong></td>
+                    <td>Payment now or on receipt</td>
+                    <td>Payment by a due date (e.g. Net 14 / Net 30)</td>
+                    <td>Nothing — it confirms payment arrived</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Typical users</strong></td>
+                    <td>Shops, restaurants, home and repair services, caterers</td>
+                    <td>Freelancers, agencies, suppliers, consultants</td>
+                    <td>Anyone who has just been paid</td>
+                  </tr>
+                  <tr>
+                    <td><strong>What is on it</strong></td>
+                    <td>Items, prices, tax, total, bill number and date</td>
+                    <td>The same, plus payment terms and a due date</td>
+                    <td>Items and total, plus payment method, date paid and balance</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="muted" style={{ fontSize: 13.5 }}>
+              Billing another business on payment terms? Use the{" "}
+              <Link href="/" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+                free invoice generator
+              </Link>
+              . Already been paid? Hand over a receipt from the{" "}
+              <Link href="/receipt-maker" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+                receipt maker
+              </Link>
+              .
+            </p>
+          </div>
+        </section>
+      </>
     );
   }
 

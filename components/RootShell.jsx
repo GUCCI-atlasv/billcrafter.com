@@ -104,7 +104,7 @@ export const sharedMetadata = {
     apple: "/apple-touch-icon.png",
   },
   openGraph: {
-    title: "BillCrafter — Free Invoice Generator & AI OCR",
+    title: "Free Online Invoice Generator — Create & Download PDF | BillCrafter",
     description: "Create professional PDF invoices or scan receipts to Excel & CSV in seconds. No signup to download.",
     url: "https://billcrafter.com",
     siteName: "BillCrafter",
@@ -113,7 +113,7 @@ export const sharedMetadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "BillCrafter — Free Invoice Generator & AI OCR",
+    title: "Free Online Invoice Generator — Create & Download PDF | BillCrafter",
     description: "Create professional PDF invoices or scan receipts to Excel & CSV in seconds. No signup to download.",
     images: ["/og.png"],
   },
