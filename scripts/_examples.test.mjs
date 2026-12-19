@@ -89,3 +89,14 @@ test("both photography pages distinguish a request from a fixed payment", () => 
     assert.equal(SCENARIOS.photography.items[1].qty, 40);
   }
 });
+
+test("switching a general work preset to a receipt omits payment requests", () => {
+  for (const scenario of ["freelance", "consulting", "cleaning", "contractor"]) {
+    const d = scenarioDraft(scenario, "receipt", "modern", undefined, "USD");
+    assert.equal(d.f.notes, "");
+    assert.equal(d.f.payNote, "");
+  }
+  const handyman = scenarioDraft("handymanreceipt", "receipt", "modern", undefined, "USD");
+  assert.match(handyman.f.notes, /90 days/);
+  assert.doesNotMatch(handyman.f.notes, /paid in full|balance|\$0/iu);
+});
