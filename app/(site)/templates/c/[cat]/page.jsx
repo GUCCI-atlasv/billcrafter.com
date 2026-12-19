@@ -4,13 +4,12 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
-import TemplatePreview from "@/components/TemplatePreview";
+import { TemplateCard } from "@/components/TemplatePreview";
 import JsonLd, { faqSchema, articleSchema } from "@/components/JsonLd";
 import { Byline, Sources } from "@/components/ContentMeta";
-import { TEMPLATES, TEMPLATE_CATEGORIES, getCategoryBySlug, templatesInGroup, catSlug } from "@/lib/templates";
+import { TEMPLATES, TEMPLATE_CATEGORIES, getCategoryBySlug, templatesInGroup, templateImage } from "@/lib/templates";
+import { DOCUMENTS_UPDATED } from "@/lib/site";
 import { CATEGORY_SEO } from "@/lib/templateCategories";
-
-const DOC_LABEL = { invoice: "Invoice", estimate: "Estimate", quote: "Quote", receipt: "Receipt" };
 
 export function generateStaticParams() {
   return TEMPLATE_CATEGORIES.map((c) => ({ cat: c.slug }));
@@ -33,9 +32,9 @@ export async function generateMetadata({ params }) {
     alternates: { canonical: `/templates/c/${category.slug}` },
     openGraph: {
       title, description, type: "website",
-      images: first ? [{ url: `/og/templates/${first.slug}.png`, width: 1200, height: 630, alt: title }] : undefined,
+      images: first ? [{ url: templateImage(first), width: 1200, height: 630, alt: title }] : undefined,
     },
-    twitter: { card: "summary_large_image", title, description, images: first ? [`/og/templates/${first.slug}.png`] : undefined },
+    twitter: { card: "summary_large_image", title, description, images: first ? [templateImage(first)] : undefined },
   };
 }
 
@@ -45,11 +44,12 @@ export default async function CategoryPage({ params }) {
   if (!category) notFound();
   const seo = CATEGORY_SEO[category.group] || {};
   const rows = templatesInGroup(category.group);
+  const updated = rows.some((t) => t.exampleId) ? DOCUMENTS_UPDATED : undefined;
   const others = TEMPLATE_CATEGORIES.filter((c) => c.slug !== category.slug);
 
   return (
     <>
-      <JsonLd data={articleSchema({ headline: seo.h1 || `${category.group} invoice templates`, description: seo.sub, url: `https://billcrafter.com/templates/c/${category.slug}` })} />
+      <JsonLd data={articleSchema({ dateModified: updated, headline: seo.h1 || `${category.group} invoice templates`, description: seo.sub, url: `https://billcrafter.com/templates/c/${category.slug}` })} />
       {seo.faq?.length ? <JsonLd data={faqSchema(seo.faq)} /> : null}
       <SiteNav />
       <main>
@@ -61,7 +61,7 @@ export default async function CategoryPage({ params }) {
               <h1>{seo.h1 || `${category.group} invoice templates`}</h1>
               <p className="sub">{seo.sub}</p>
               <div className="meta"><span>{rows.length} templates</span><span>Free &amp; editable</span><span>No signup to download</span></div>
-              <Byline />
+              <Byline updated={updated} />
             </div>
           </div>
         </section>
@@ -70,19 +70,7 @@ export default async function CategoryPage({ params }) {
         <section className="band" style={{ paddingTop: 8 }}>
           <div className="wrap">
             <div className="tpl-lib">
-              {rows.map((t) => (
-                <Link key={t.slug} className="tpl-lib-card" href={`/templates/${t.slug}`}>
-                  <div className="tpl-preview-wrap">
-                    <TemplatePreview t={t} />
-                    <span className="tpl-badge" style={{ background: t.accent }}>{DOC_LABEL[t.docType]}</span>
-                    <span className="tpl-cta">Use this template</span>
-                  </div>
-                  <div className="tpl-lib-meta">
-                    <div className="nm">{t.name}</div>
-                    <div className="ds">{t.blurb}</div>
-                  </div>
-                </Link>
-              ))}
+              {rows.map((t) => <TemplateCard key={t.slug} t={t} />)}
             </div>
           </div>
         </section>

@@ -1,45 +1,54 @@
-// Analytics beacon — records visitor IP/country and template usage.
-// Called from the invoice editor: once per session ('visit') and on each export.
-import { getEnv, getSessionUser } from "@/lib/server/auth";
+// Keep historical D1 "visit" and "export" rows compatible with Admin → Traffic.
+// The extended dimensions are optional until db/0019_analytics_details.sql runs.
+import { getEnv } from "@/lib/server/auth";
+import { EVENTS, eventParams, publicSlug } from "@/lib/analyticsSchema";
 
 export const dynamic = "force-dynamic";
 
-const clip = (s, n = 300) => (s == null ? null : String(s).slice(0, n));
-
-const ALLOWED_EVENTS = new Set([
-  "visit",
-  "export",
-  "ocr_scan_success",
-  "ocr_sample_try",
-  "export_csv",
-  "export_xlsx",
-  "ocr_to_editor",
-  "sign_up",
-]);
+// Cache only the result. Cloudflare's in-flight D1 operations belong to
+// the request that started them. Pick up a later migration within 5 minutes.
+let hasDetails = false;
+let probeExpires = 0;
+async function supportsDetails(db) {
+  if (Date.now() >= probeExpires) {
+    try {
+      const { results } = await db.prepare("PRAGMA table_info(analytics_log)").all();
+      hasDetails = results.some((row) => row.name === "details");
+    } catch { hasDetails = false; }
+    probeExpires = Date.now() + 300_000;
+  }
+  return hasDetails;
+}
 
 export async function POST(request) {
   const env = await getEnv();
-  if (!env?.DB) return Response.json({ ok: false }, { status: 200 }); // never block the client
-  let b = {};
-  try { b = await request.json(); } catch {}
-  if (!ALLOWED_EVENTS.has(b.event)) return Response.json({ ok: false }, { status: 200 });
+  const ignored = () => Response.json({ ok: false });
+  if (!env?.DB) return ignored();
+  const b = await request.json().catch(() => null);
+  const path = publicSlug(b?.path);
+  if (!path || (!EVENTS.has(b.event) && b.event !== "export")) return ignored();
 
+  // Older clients use camelCase for export fields. Only known values survive
+  // the server-side filter. Never fetch the signed-in user's email for a log.
+  const details = eventParams({
+    ...b, doc_type: b.doc_type ?? b.docType, template_id: b.template_id ?? b.template,
+  }, path, b.landing_slug);
+  const format = b.event === "export" && ["pdf", "email"].includes(b.format) ? b.format : null;
   const h = request.headers;
-  const ip = h.get("cf-connecting-ip") || h.get("x-real-ip") || (h.get("x-forwarded-for") || "").split(",")[0].trim() || null;
-  const country = h.get("cf-ipcountry") || null;
-
-  let email = null;
-  try { if (env.SESSIONS) { const u = await getSessionUser(request, env); email = u?.email || null; } } catch {}
-
+  const ip = h.get("cf-connecting-ip") || h.get("x-real-ip") || (h.get("x-forwarded-for") || "").split(",")[0].trim();
+  const country = h.get("cf-ipcountry");
   try {
+    const extended = await supportsDetails(env.DB);
+    const values = [
+      crypto.randomUUID(), b.event, b.event === "visit" ? (ip.slice(0, 64) || null) : null,
+      /^[A-Z]{2}$/.test(country || "") ? country : null, path, details.template_id || null,
+      details.doc_type || null, format, Date.now(),
+    ];
+    if (extended) values.push(JSON.stringify(details));
     await env.DB.prepare(
-      "INSERT INTO analytics_log (id, event, user_email, ip, country, path, template, doc_type, format, referrer, ua, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
-    ).bind(
-      crypto.randomUUID(), b.event, email, clip(ip, 64), clip(country, 8),
-      clip(b.path, 200), clip(b.template, 64), clip(b.docType, 24), clip(b.format, 16),
-      clip(b.referrer, 300), clip(h.get("user-agent"), 300), Date.now()
-    ).run();
-  } catch { /* analytics must never break the app */ }
-
-  return Response.json({ ok: true });
+      `INSERT INTO analytics_log (id, event, ip, country, path, template, doc_type, format, created_at${extended ? ", details" : ""})
+       VALUES (?,?,?,?,?,?,?,?,?${extended ? ",?" : ""})`
+    ).bind(...values).run();
+    return Response.json({ ok: true });
+  } catch { return ignored(); }
 }

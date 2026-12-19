@@ -7,7 +7,7 @@ import AdSlot from "@/components/AdSlot";
 import { AD_SLOTS } from "@/lib/ads";
 import JsonLd, { faqSchema, howToSchema, articleSchema } from "@/components/JsonLd";
 import { Byline } from "@/components/ContentMeta";
-import { SITE_PUBLISHED, SITE_UPDATED } from "@/lib/site";
+import { SITE_PUBLISHED, SITE_UPDATED, DOCUMENTS_UPDATED } from "@/lib/site";
 import { DEFAULT_LOCALE, localePath, TIER1_OCR_LOCALES, primaryLocaleOf, getLocale } from "@/lib/i18n";
 import { ocrUi } from "@/lib/ocrUiI18n";
 
@@ -19,6 +19,7 @@ export default function OcrLandingPage({ config, locale = DEFAULT_LOCALE }) {
   const U = ocrUi(locale);
   const LND = U.landing;
   const isEn = locale === DEFAULT_LOCALE;
+  const dateModified = isEn ? DOCUMENTS_UPDATED : SITE_UPDATED;
   const primary = primaryLocaleOf(locale);
   const ocrPath = (slug) => {
     if (isEn) return `/${slug}`;
@@ -40,13 +41,13 @@ export default function OcrLandingPage({ config, locale = DEFAULT_LOCALE }) {
     featureList: [
       "AI Invoice & Receipt OCR",
       "Receipt photo to CSV & Excel (.xlsx)",
-      "Automatic subtotal + tax = total verification",
-      "One-click conversion to watermark-free PDF invoice",
+      "Line item and total comparison",
+      "Open a draft in the invoice editor",
     ],
     author: { "@id": "https://billcrafter.com/#organization" },
     publisher: { "@id": "https://billcrafter.com/#organization" },
     datePublished: SITE_PUBLISHED,
-    dateModified: SITE_UPDATED,
+    dateModified,
   };
 
   return (
@@ -57,6 +58,7 @@ export default function OcrLandingPage({ config, locale = DEFAULT_LOCALE }) {
           headline: config.h1,
           description: config.metaDescription || config.sub,
           url: fullUrl,
+          dateModified,
           locale: langTag,
         })}
       />
@@ -150,7 +152,7 @@ export default function OcrLandingPage({ config, locale = DEFAULT_LOCALE }) {
             <p className="lead" style={{ maxWidth: 720 }}>
               {LND.leadAnatomy}
             </p>
-            <Byline />
+            <Byline updated={dateModified} />
             <img
               className="anatomy-img"
               src="/anatomy/ocr-scanner.png"
@@ -176,6 +178,11 @@ export default function OcrLandingPage({ config, locale = DEFAULT_LOCALE }) {
                   <p className="lead" style={{ maxWidth: 740, marginTop: 14 }}>
                     {s.p}
                   </p>
+                  {s.link && (
+                    <Link href={s.link.href} style={{ color: "var(--brand-ink)", textDecoration: "underline", fontWeight: 600 }}>
+                      {s.link.label}
+                    </Link>
+                  )}
                 </div>
               </section>
             ))}

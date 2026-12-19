@@ -1,7 +1,8 @@
 // Read-only render of a saved invoice snapshot. Uses the same .sheet CSS as the
 // editor, so a shared link and the server-rendered vector PDF look identical to
 // what the user designed on screen.
-import { money, computeTotals, sectionSubtotal, currencyDecimals, roundMoney, taxModeOf } from "@/lib/invoice";
+import { money, computeTotals, sectionSubtotal, currencyDecimals, roundMoney, taxModeOf, paymentState, paymentStamp } from "@/lib/invoice";
+import { PaymentRows } from "./PaymentRows";
 import { docType, t, intlTag, localeTaxLabel, stampLabel } from "@/lib/i18n";
 import { edCopy } from "@/lib/editorI18n";
 
@@ -31,7 +32,7 @@ export default function InvoiceView({ doc, locale = "en" }) {
   // Records saved before the 2026-08 tax fix carry no taxMode and stay on the
   // old figures; anything newer is stamped "net".
   const totals = computeTotals(items, { ...adj, decimals: dec, taxMode: taxModeOf(d) });
-  const isReceipt = docTypeKey === "receipt";
+  const stamp = paymentStamp(d.stamp, paymentState(totals, adj, cur));
   const hasDates = Boolean(f.timesheet || items.some((it) => it.section === undefined && it.date));
   const totalHours = items.reduce((n, it) => it.section === undefined && it.date ? n + (Number(it.qty) || 0) : n, 0);
   // Default is branding-free: footer attribution renders only if the user
@@ -41,7 +42,7 @@ export default function InvoiceView({ doc, locale = "en" }) {
 
   return (
     <div className={"sheet " + (d.tpl || "modern")} style={{ ["--accent"]: d.accent || "#16181C" }}>
-      {d.stamp ? <div className={"stamp stamp-" + d.stamp} aria-hidden="true">{stampLabel(locale, d.stamp)}</div> : null}
+      {stamp ? <div className={"stamp stamp-" + stamp} aria-hidden="true">{stampLabel(locale, stamp)}</div> : null}
 
       <div className="inv-head">
         <div className="brandblock">
@@ -125,17 +126,8 @@ export default function InvoiceView({ doc, locale = "en" }) {
           {totals.discAmt ? <tr><td>{L("doc.discount")}</td><td className="num">−{fmt(totals.discAmt)}</td></tr> : null}
           {Number(adj.taxRate) ? <tr><td>{TAXL} ({adj.taxRate}%)</td><td className="num">{fmt(totals.taxAmt)}</td></tr> : null}
           {totals.ship ? <tr><td>{L("doc.shipping")}</td><td className="num">{fmt(totals.ship)}</td></tr> : null}
-          <tr className="grand"><td>{ty.total}</td><td className="num">{fmt(totals.total)}</td></tr>
-          {!isReceipt && totals.depositAmt > 0 ? (
-            <tr className="due dep"><td>{L("doc.depositDue")}{adj.depositType === "pct" ? ` (${adj.depositVal}%)` : ""}</td><td className="num">{fmt(totals.depositAmt)}</td></tr>
-          ) : null}
-          {(Number(adj.paid) || isReceipt) ? (<>
-            <tr><td>{L("doc.amountPaid")}</td><td className="num">−{fmt(roundMoney(adj.paid, dec))}</td></tr>
-            <tr className="due">
-              <td>{isReceipt && Math.abs(totals.due) < 0.005 ? L("doc.paidInFull") : L("doc.balanceDue")}</td>
-              <td className="num">{fmt(totals.due)}</td>
-            </tr>
-          </>) : null}
+          <tr className="grand"><td>{ty.total} ({cur})</td><td className="num">{fmt(totals.total)}</td></tr>
+          <PaymentRows type={docTypeKey} locale={locale} currency={cur} totals={totals} adj={adj} scenario={d.activeScenario} method={f.payMethod} />
         </tbody></table>
       </div>
 

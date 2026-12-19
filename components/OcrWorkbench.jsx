@@ -7,7 +7,7 @@ import { CURRENCIES, money, roundMoney, currencyDecimals } from "@/lib/invoice";
 import { intlTag, localePath, DEFAULT_LOCALE, TIER1_OCR_LOCALES, primaryLocaleOf } from "@/lib/i18n";
 import { ocrUi } from "@/lib/ocrUiI18n";
 import { getUser as readUser, setUser as persistUser } from "@/lib/auth";
-import { EXPENSE_CATEGORIES, verifyOcrMath, ocrToEditorSnapshot } from "@/lib/ocrSchema";
+import { EXPENSE_CATEGORIES, verifyOcrMath, ocrLineSum, ocrToEditorSnapshot } from "@/lib/ocrSchema";
 import { prepareOcrFile, downloadOcrCsv, downloadOcrXlsx } from "@/lib/ocrClient";
 import { OCR_SAMPLES, OCR_DISCREPANCY_DEMO, loadSampleDocument } from "@/lib/ocrSamples";
 import { QUOTA_POLICY } from "@/lib/quotaConfig";
@@ -55,6 +55,9 @@ export default function OcrWorkbench({
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
   const pendingFilesRef = useRef([]);
+  // Each drop or file selection gets one in-memory token, shared by retries
+  // and all formats. The token never leaves this component.
+  const exportedBatches = useRef(new WeakSet());
   const lastFocusRef = useRef(null);
   const prevAuthOpenRef = useRef(false);
 
@@ -137,16 +140,19 @@ export default function OcrWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, quota]);
 
-  const readyItems = useMemo(() => queue.filter((q) => q.status === "ready" && q.doc), [queue]);
-  const readyDocs = useMemo(() => readyItems.map((q) => q.doc), [readyItems]);
   const activeEntry = useMemo(
     () => queue.find((q) => q.id === activeId) || queue[0] || null,
     [queue, activeId]
   );
   const activeDoc = activeEntry?.doc || null;
+  const source = activeEntry?.isSample ? "sample" : "file";
+  // Keep a demo out of the customer's spreadsheet and reimbursement invoice.
+  const readyItems = queue.filter(q => q.status === "ready" && q.doc && !!q.isSample === !!activeEntry?.isSample);
+  const readyDocs = readyItems.map(q => q.doc);
+  const mixedSources = queue.some(q => !!q.isSample !== !!activeEntry?.isSample);
   const mathStatus = useMemo(() => (activeDoc ? verifyOcrMath(activeDoc) : null), [activeDoc]);
 
-  const fmtCurr = (n, curr = activeDoc?.currency || "USD") => money(n, curr, INTL);
+  const fmtCurr = (n, curr = activeDoc?.currency || "USD") => n == null ? "—" : money(n, curr, INTL);
 
   async function scanSingleEntry(entryId, file, sourceTag = "upload") {
     try {
@@ -166,8 +172,9 @@ export default function OcrWorkbench({
       );
 
       trackEvent("ocr_scan_start", {
+        source: "file",
         file_type: prep.isPdf ? "pdf" : sourceTag === "paste" ? "paste" : "image",
-        signed_in: Boolean(user),
+        signed_in: Boolean(user) || sourceTag === "resumed",
       });
 
       const res = await fetch("/api/ocr", {
@@ -185,8 +192,8 @@ export default function OcrWorkbench({
         setQueue((prev) => prev.filter((item) => item.id !== entryId));
         if (data?.quota) setQuota(data.quota);
         else setQuota((q) => ({ ...q, remaining: 0 }));
-        trackEvent("ocr_quota_gate", {});
-        if (user) {
+        trackEvent("ocr_quota_gate", { source: "file" });
+        if (user || sourceTag === "resumed") {
           showToast(C.memberQuotaGateMsg);
         } else {
           pendingFilesRef.current = [...pendingFilesRef.current, file];
@@ -197,14 +204,15 @@ export default function OcrWorkbench({
       }
 
       if (!res.ok || !data?.ok || !data?.document) {
-        trackEvent("ocr_scan_failed", { reason: data?.error || `http_${res.status}` });
+        const unreadable = res.status === 422 || ["parse_error", "empty_extraction", "not_billing_document"].includes(data?.error);
+        trackEvent("ocr_scan_failed", { source: "file", reason: data?.error || "upstream_failed" });
         setQueue((prev) =>
           prev.map((item) =>
             item.id === entryId
               ? {
                   ...item,
                   status: "error",
-                  errorMsg: data?.message || C.scanFailedMsg,
+                  errorMsg: unreadable ? C.scanFailedMsg : data?.message || C.scanFailedMsg,
                 }
               : item
           )
@@ -223,10 +231,9 @@ export default function OcrWorkbench({
 
       if (data.quota) setQuota(data.quota);
       trackEvent("ocr_scan_success", {
+        source: "file",
         doc_type: enrichedDoc.docType,
-        line_count: enrichedDoc.lineItems?.length || 0,
         math_verified: mCheck.verified,
-        latency_ms: data.latencyMs || 0,
       });
 
       setQueue((prev) =>
@@ -236,20 +243,21 @@ export default function OcrWorkbench({
                 ...item,
                 status: "ready",
                 doc: enrichedDoc,
+                originalDoc: enrichedDoc,
                 latencyMs: data.latencyMs,
               }
             : item
         )
       );
     } catch (err) {
-      trackEvent("ocr_scan_failed", { reason: err?.code || "client_error" });
+      trackEvent("ocr_scan_failed", { source: "file", reason: ["too_large", "unsupported_mime"].includes(err?.code) ? err.code : "client_error" });
       setQueue((prev) =>
         prev.map((item) =>
           item.id === entryId
             ? {
                 ...item,
                 status: "error",
-                errorMsg: err?.message || "Failed to read file.",
+                errorMsg: err?.code ? err.message : C.scanFailedMsg,
               }
             : item
         )
@@ -267,9 +275,9 @@ export default function OcrWorkbench({
     }
 
     // Check early if anonymous quota is already 0 before uploading bytes
-    if (!quotaLoading && !user && quota.remaining <= 0) {
+    if (sourceTag !== "resumed" && !quotaLoading && !user && quota.remaining <= 0) {
       pendingFilesRef.current = sliced;
-      trackEvent("ocr_quota_gate", {});
+      trackEvent("ocr_quota_gate", { source: "file" });
       setAuthPrompt(C.quotaGateMsg);
       setAuthOpen(true);
       return;
@@ -280,7 +288,9 @@ export default function OcrWorkbench({
       return;
     }
 
+    const batch = {};
     const newEntries = sliced.map((file, idx) => ({
+      batch,
       id: `ocr_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       status: "scanning",
       fileName: file.name || `bill-${idx + 1}`,
@@ -307,18 +317,20 @@ export default function OcrWorkbench({
     const id = `sample_${sample.id}_${Date.now()}`;
     setZoom(1);
     setRotation(0);
-    trackEvent("ocr_sample_try", { sample_id: sample.id });
+    trackEvent("ocr_sample_try", { sample_id: sample.id, source: "sample" });
 
     setQueue((prev) => [
       ...prev.filter((x) => !x.id.startsWith(`sample_${sample.id}`)),
       {
         id,
+        batch: {},
         status: "ready",
         fileName: sample.fileName,
         previewUrl: sample.previewUrl,
         isPdf: false,
         isSample: true,
         doc: document,
+        originalDoc: document,
         latencyMs: null,
       },
     ]);
@@ -360,17 +372,13 @@ export default function OcrWorkbench({
         if (i !== lineIdx) return ln;
         const updated = { ...ln, [field]: val };
         if (field === "qty" || field === "rate") {
-          const q = Number(field === "qty" ? val : updated.qty) || 0;
-          const r = Number(field === "rate" ? val : updated.rate) || 0;
-          updated.amount = roundMoney(q * r, dec);
+          updated.amount = updated.qty == null || updated.rate == null ? null : roundMoney(updated.qty * updated.rate, dec);
         }
         return updated;
       });
-      const newSub = roundMoney(
-        nextLines.reduce((acc, l) => acc + (Number(l.amount) || 0), 0),
-        dec
-      );
-      return { ...doc, lineItems: nextLines, subtotal: newSub };
+      const newSub = ocrLineSum(nextLines, doc.currency);
+      const changedAmount = ["qty", "rate", "amount"].includes(field);
+      return { ...doc, lineItems: nextLines, subtotal: changedAmount ? newSub : doc.subtotal };
     });
   }
 
@@ -396,16 +404,8 @@ export default function OcrWorkbench({
 
   function deleteLineItem(idx) {
     updateDoc((doc) => {
-      const dec = currencyDecimals(doc.currency || "USD");
-      const nextLines = doc.lineItems.filter((_, i) => i !== idx);
-      const safeLines = nextLines.length
-        ? nextLines
-        : [{ id: "ln_empty", date: "", category: "Other", desc: "", detail: "", qty: 1, rate: 0, amount: 0, taxable: true }];
-      const newSub = roundMoney(
-        safeLines.reduce((acc, l) => acc + (Number(l.amount) || 0), 0),
-        dec
-      );
-      return { ...doc, lineItems: safeLines, subtotal: newSub };
+      const lineItems = doc.lineItems.filter((_, i) => i !== idx);
+      return { ...doc, lineItems, subtotal: ocrLineSum(lineItems, doc.currency) };
     });
   }
 
@@ -440,24 +440,41 @@ export default function OcrWorkbench({
   }
 
   // ---- Exports & Handoff to InvoiceEditor ----
-  function handleExportCsv(presetOverride) {
+  function handleExport(format) {
     if (!readyDocs.length) return;
-    const chosen = presetOverride || csvPreset;
-    const fname = downloadOcrCsv(readyDocs, chosen);
-    trackEvent("export_csv", { preset: chosen, file_count: readyDocs.length });
-    showToast(`Downloaded ${fname}`);
-  }
-
-  function handleExportXlsx() {
-    if (!readyDocs.length) return;
-    const fname = downloadOcrXlsx(readyDocs);
-    trackEvent("export_xlsx", { file_count: readyDocs.length });
-    showToast(`Downloaded ${fname} (Summary + Line Items)`);
+    const isCsv = format === "csv";
+    if (isCsv && csvPreset !== "ledger" && readyDocs.some(d => !d.lineItems?.length)) {
+      showToast(C.needsLines || C.reviewMessage());
+      return;
+    }
+    try {
+      const name = isCsv ? downloadOcrCsv(readyDocs, csvPreset) : downloadOcrXlsx(readyDocs);
+      const first = readyItems.some(q => !exportedBatches.current.has(q.batch));
+      readyItems.forEach(q => exportedBatches.current.add(q.batch));
+      trackEvent(isCsv ? "export_csv" : "export_xlsx", {
+        ...(isCsv ? { preset: csvPreset } : {}),
+        source,
+        first_batch_export: first,
+      });
+      showToast(`Downloaded ${name}`);
+    } catch {
+      showToast(C.exportError || C.networkErrorMsg);
+    }
   }
 
   function handleSendToEditor(handoffMode = "recreate") {
     const sourceDocs = handoffMode === "bill_expenses" ? readyDocs : [activeDoc].filter(Boolean);
     if (!sourceDocs.length) return;
+    if (new Set(sourceDocs.map(d => d.currency)).size > 1) {
+      showToast(C.mixedCurrencies || C.reviewMessage());
+      return;
+    }
+    if (sourceDocs.some(d => d.total == null || (handoffMode === "recreate" && (
+      !d.lineItems.length || d.lineItems.some(line => line.qty == null || line.rate == null)
+    )))) {
+      showToast(C.reviewMessage(C.reviewFields ? "line items and total" : ""));
+      return;
+    }
     const snap = ocrToEditorSnapshot(sourceDocs, {
       mode: handoffMode,
       attachPhotos: attachPhotosOnBill,
@@ -474,9 +491,10 @@ export default function OcrWorkbench({
         })
       );
     } catch {
-      // ignore storage quota
+      showToast(C.handoffError || C.networkErrorMsg);
+      return;
     }
-    trackEvent("ocr_to_editor", { handoff_mode: handoffMode, file_count: sourceDocs.length });
+    trackEvent("ocr_to_editor", { handoff_mode: handoffMode, source });
     setEditorMenuOpen(false);
     router.push(editorHref);
   }
@@ -570,6 +588,14 @@ export default function OcrWorkbench({
   }
 
   const isEmbedded = mode === "embedded";
+  const privacyNotice = (
+    <p className="ocr-drop-sub" style={{ fontSize: 13, margin: "8px auto 16px" }}>
+      {C.privacyNote}{" "}
+      <Link href="/privacy#ocr-data" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+        {C.privacyLinkLabel}
+      </Link>
+    </p>
+  );
 
   return (
     <div className={`ocr-shell${isEmbedded ? " ocr-shell--embedded" : ""}`}>
@@ -596,6 +622,8 @@ export default function OcrWorkbench({
           e.target.value = "";
         }}
       />
+
+      {queue.length > 0 && privacyNotice}
 
       {/* Top quota & batch status bar */}
       <div className="ocr-topbar" data-nosnippet="">
@@ -658,7 +686,8 @@ export default function OcrWorkbench({
             </svg>
           </div>
           <div className="ocr-drop-title">{C.dropTitle}</div>
-          <p className="ocr-drop-sub">{C.dropSub}</p>
+          <p className="ocr-drop-sub" style={{ marginBottom: 0 }}>{C.dropSub}</p>
+          {privacyNotice}
 
           <div className="ocr-drop-btns">
             <button type="button" className="btn btn-accent ocr-camera-btn" onClick={() => cameraInputRef.current?.click()}>
@@ -674,7 +703,7 @@ export default function OcrWorkbench({
           </div>
 
           <div className="ocr-samples-row">
-            <span className="ocr-samples-lead">{C.sampleLead}</span>
+            <span className="ocr-samples-lead" style={{ fontWeight: 600, color: "var(--ink)" }}>{C.sampleLead}</span>
             <div className="ocr-samples-chips">
               {[...OCR_SAMPLES, OCR_DISCREPANCY_DEMO].map((s) => (
                 <button
@@ -690,12 +719,7 @@ export default function OcrWorkbench({
             </div>
           </div>
 
-          <p className="ocr-privacy-foot">
-            {C.privacyNote}{" "}
-            <Link href="/privacy#ocr-data" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
-              {C.privacyLinkLabel}
-            </Link>
-          </p>
+          {C.sampleNote && <p className="ocr-privacy-foot" style={{ color: "var(--muted)" }}>{C.sampleNote}</p>}
         </div>
       ) : (
         /* STATE 2: Active Split-View Workbench */
@@ -714,7 +738,7 @@ export default function OcrWorkbench({
         >
           {/* Multi-file batch queue strip */}
           {queue.length > 1 && (
-            <div className="ocr-batch-strip" role="tablist" aria-label="Scanned documents">
+            <div className="ocr-batch-strip" role="group" aria-label="Scanned documents">
               {queue.map((item) => {
                 const isAct = item.id === activeEntry?.id;
                 const m = item.doc ? verifyOcrMath(item.doc) : null;
@@ -722,11 +746,6 @@ export default function OcrWorkbench({
                   <div
                     key={item.id}
                     className={`ocr-batch-tab${isAct ? " active" : ""}`}
-                    onClick={() => {
-                      setActiveId(item.id);
-                      setZoom(1);
-                      setRotation(0);
-                    }}
                   >
                     <span
                       className={`ocr-status-dot is-${
@@ -739,18 +758,29 @@ export default function OcrWorkbench({
                           : "warn"
                       }`}
                     />
-                    <div className="ocr-batch-meta">
-                      <div className="ocr-batch-name">
+                    <button
+                      type="button"
+                      className="ocr-batch-meta"
+                      aria-pressed={isAct}
+                      style={{ border: 0, background: "transparent", textAlign: "left", color: "inherit", padding: 0, cursor: "pointer" }}
+                      onClick={() => {
+                        setActiveId(item.id);
+                        setEditorMenuOpen(false);
+                        setZoom(1);
+                        setRotation(0);
+                      }}
+                    >
+                      <span className="ocr-batch-name" style={{ display: "block" }}>
                         {item.doc?.vendorName || item.fileName}
-                      </div>
-                      <div className="ocr-batch-sub">
+                      </span>
+                      <span className="ocr-batch-sub">
                         {item.status === "scanning"
                           ? C.scanningTab
                           : item.status === "error"
                           ? C.failedTab
-                          : fmtCurr(item.doc?.total || 0, item.doc?.currency)}
-                      </div>
-                    </div>
+                          : fmtCurr(item.doc?.total, item.doc?.currency)}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       className="ocr-batch-x"
@@ -768,10 +798,23 @@ export default function OcrWorkbench({
             </div>
           )}
 
+          {readyDocs.length > 0 && C.reviewPrompt && (
+            <p style={{ margin: 0, padding: "12px 18px", fontSize: 14, lineHeight: 1.5 }}>
+              {C.reviewPrompt}{" "}
+              <Link href="/guides/how-to-scan-receipts-to-excel#how-to-check-ocr-totals" target="_blank" rel="noopener" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+                {C.reviewLink}
+              </Link>
+              {mixedSources && <strong style={{ display: "block" }}>{C.exportGroup(!!activeEntry?.isSample)}</strong>}
+            </p>
+          )}
+
           {/* Export action toolbar */}
           {readyDocs.length > 0 && (
             <div className="ocr-export-bar">
               <div className="ocr-export-left">
+                <button type="button" className="btn btn-accent btn-sm" onClick={() => handleExport("xlsx")}>
+                  {C.exportXlsx}
+                </button>
                 <div className="ocr-csv-group">
                   <select
                     aria-label="CSV export preset"
@@ -783,28 +826,27 @@ export default function OcrWorkbench({
                     <option value="ledger">{C.presetLedger(readyDocs.length)}</option>
                     <option value="accounting">{C.presetAccounting}</option>
                   </select>
-                  <button type="button" className="btn btn-solid btn-sm" onClick={() => handleExportCsv()}>
-                    ↓ {C.exportCsv}
+                  <button type="button" className="btn btn-solid btn-sm" onClick={() => handleExport("csv")}>
+                    {C.exportCsv}
                   </button>
                 </div>
-                <button type="button" className="btn btn-line btn-sm" onClick={handleExportXlsx}>
-                  ↓ {C.exportXlsx}
-                </button>
               </div>
 
-              <div className="ocr-editor-dropdown-wrap">
+              <div className="ocr-editor-dropdown-wrap" style={{ marginLeft: "auto" }}>
                 <button
                   type="button"
-                  className="btn btn-accent btn-sm"
+                  className="btn btn-line btn-sm"
+                  aria-expanded={editorMenuOpen}
                   onClick={() => setEditorMenuOpen((v) => !v)}
                 >
                   {C.toEditor}
                 </button>
                 {editorMenuOpen && (
-                  <div className="ocr-editor-menu">
+                  <div className="ocr-editor-menu" style={{ maxWidth: "calc(100vw - 88px)" }}>
                     <button
                       type="button"
                       className="ocr-menu-item"
+                      disabled={!activeDoc}
                       onClick={() => handleSendToEditor("recreate")}
                     >
                       <strong>{C.recreatePdf}</strong>
@@ -915,10 +957,10 @@ export default function OcrWorkbench({
                   <p className="ocr-state-sub">{C.readingSub}</p>
                 </div>
               ) : activeEntry?.status === "error" ? (
-                <div className="ocr-state-box is-error">
+                <div className="ocr-state-box is-error" role="alert">
                   <div className="ocr-state-title">{C.errorTitle}</div>
                   <p className="ocr-state-sub">{activeEntry.errorMsg}</p>
-                  <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 14 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center", marginTop: 14 }}>
                     {activeEntry.rawFile && (
                       <button type="button" className="btn btn-solid btn-sm" onClick={() => retryEntry(activeEntry)}>
                         {C.retryScan}
@@ -944,25 +986,55 @@ export default function OcrWorkbench({
                         </span>
                       ) : (
                         <>
-                          <span>
-                            <strong>{C.mathWarnTag}</strong>{" "}
-                            {C.mathWarnBody(
-                              fmtCurr(mathStatus.computedTotal, activeDoc.currency),
-                              fmtCurr(mathStatus.scannedTotal, activeDoc.currency),
-                              fmtCurr(Math.abs(mathStatus.diff), activeDoc.currency)
-                            )}
-                          </span>
-                          <div className="ocr-math-acts">
-                            <button type="button" onClick={() => applyMathFix("match_total")}>
-                              {C.setTotalTo(fmtCurr(mathStatus.computedTotal, activeDoc.currency))}
-                            </button>
-                            <button type="button" onClick={() => applyMathFix("add_adjustment")}>
-                              {C.addDiffLine(fmtCurr(mathStatus.diff, activeDoc.currency))}
-                            </button>
-                          </div>
+                          {mathStatus.review.length > 0 ? (
+                            <strong>{C.reviewMessage(mathStatus.review.map(field => C.reviewFields?.[field]).join(", "))}</strong>
+                          ) : (
+                            <strong>{C.mathWarnTag}</strong>
+                          )}
+                          {!!mathStatus.diff && (
+                            <span>{C.mathWarnBody(
+                              fmtCurr(mathStatus.computedTotal),
+                              fmtCurr(mathStatus.scannedTotal),
+                              fmtCurr(Math.abs(mathStatus.diff))
+                            )}</span>
+                          )}
+                          {!!mathStatus.subtotalDiff && (
+                            <span>{(C.subtotalMismatch || C.mathWarnBody)(
+                              fmtCurr(mathStatus.linesSum), fmtCurr(activeDoc.subtotal), fmtCurr(Math.abs(mathStatus.subtotalDiff))
+                            )}</span>
+                          )}
+                          {mathStatus.lineDiffs.map(line => (
+                            <span key={line.number}>
+                              {C.lineMismatch
+                                ? C.lineMismatch(line.number, fmtCurr(line.calculated), fmtCurr(line.amount), fmtCurr(Math.abs(line.diff)))
+                                : `#${line.number} · ${C.colQty} × ${C.colRate} = ${fmtCurr(line.calculated)} ≠ ${C.colAmt} ${fmtCurr(line.amount)} (Δ ${fmtCurr(Math.abs(line.diff))})`}
+                            </span>
+                          ))}
+                          {!!mathStatus.diff && !mathStatus.subtotalDiff && !mathStatus.lineDiffs.length && (
+                            <div className="ocr-math-acts">
+                              <button type="button" onClick={() => applyMathFix("match_total")}>
+                                {C.setTotalTo(fmtCurr(mathStatus.computedTotal))}
+                              </button>
+                              <button type="button" onClick={() => applyMathFix("add_adjustment")}>
+                                {C.addDiffLine(fmtCurr(mathStatus.diff))}
+                              </button>
+                            </div>
+                          )}
                         </>
                       )}
                     </div>
+                  )}
+
+                  {C.originalValues && activeEntry.originalDoc && activeEntry.originalDoc !== activeDoc && (
+                    <details style={{ fontSize: 13 }}>
+                      <summary style={{ cursor: "pointer" }}>{C.originalValues} ({activeEntry.originalDoc.currency})</summary>
+                      {activeEntry.originalDoc.lineItems.map((line, i) => (
+                        <div key={line.id}>#{i + 1} {line.desc} · {line.qty ?? "—"} × {fmtCurr(line.rate, activeEntry.originalDoc.currency)} · {fmtCurr(line.amount, activeEntry.originalDoc.currency)}</div>
+                      ))}
+                      {["subtotal", "discountAmount", "shippingAmount", "taxAmount", "tipAmount", "total"].map((field, i) => (
+                        <div key={field}>{[C.subtotal, C.discount, C.shipping, C.tax, C.tip, C.totalLabel(activeEntry.originalDoc.currency)][i]} {fmtCurr(activeEntry.originalDoc[field], activeEntry.originalDoc.currency)}</div>
+                      ))}
+                    </details>
                   )}
 
                   {/* Header Metadata Grid */}
@@ -971,7 +1043,7 @@ export default function OcrWorkbench({
                       <label className="field-label">{C.docType}</label>
                       <select
                         className="sp-input"
-                        value={activeDoc.docType}
+                        aria-label={C.docType} value={activeDoc.docType}
                         onChange={(e) => updateDoc({ docType: e.target.value })}
                       >
                         <option value="receipt">{C.docTypes.receipt}</option>
@@ -984,7 +1056,7 @@ export default function OcrWorkbench({
                       <label className="field-label">{C.currency}</label>
                       <select
                         className="sp-input"
-                        value={activeDoc.currency}
+                        aria-label={C.currency} value={activeDoc.currency}
                         onChange={(e) => updateDoc({ currency: e.target.value })}
                       >
                         {Object.keys(CURRENCIES).map((c) => (
@@ -998,7 +1070,7 @@ export default function OcrWorkbench({
                       <label className="field-label">{C.docNo}</label>
                       <input
                         className="sp-input"
-                        value={activeDoc.documentNumber}
+                        aria-label={C.docNo} value={activeDoc.documentNumber}
                         placeholder={C.docNoPh}
                         onChange={(e) => updateDoc({ documentNumber: e.target.value })}
                       />
@@ -1008,7 +1080,7 @@ export default function OcrWorkbench({
                       <input
                         type="date"
                         className="sp-input"
-                        value={activeDoc.issueDate}
+                        aria-label={C.issueDate} value={activeDoc.issueDate}
                         onChange={(e) => updateDoc({ issueDate: e.target.value })}
                       />
                     </div>
@@ -1016,7 +1088,7 @@ export default function OcrWorkbench({
                       <label className="field-label">{C.vendorName}</label>
                       <input
                         className="sp-input"
-                        value={activeDoc.vendorName}
+                        aria-label={C.vendorName} value={activeDoc.vendorName}
                         placeholder={C.vendorPh}
                         onChange={(e) => updateDoc({ vendorName: e.target.value })}
                       />
@@ -1028,14 +1100,14 @@ export default function OcrWorkbench({
                       {activeDoc.docType === "receipt" ? (
                         <input
                           className="sp-input"
-                          value={activeDoc.paymentMethod}
+                          aria-label={C.payMethod} value={activeDoc.paymentMethod}
                           placeholder={C.payMethodPh}
                           onChange={(e) => updateDoc({ paymentMethod: e.target.value })}
                         />
                       ) : (
                         <input
                           className="sp-input"
-                          value={activeDoc.clientName}
+                          aria-label={C.clientBillTo} value={activeDoc.clientName}
                           placeholder={C.clientPh}
                           onChange={(e) => updateDoc({ clientName: e.target.value })}
                         />
@@ -1090,7 +1162,7 @@ export default function OcrWorkbench({
                               <td>
                                 <input
                                   className="ocr-cell-in"
-                                  value={ln.desc}
+                                  aria-label={`${C.colDesc} ${idx + 1}`} value={ln.desc}
                                   placeholder={C.colDescPh}
                                   onChange={(e) => updateLine(idx, "desc", e.target.value)}
                                 />
@@ -1121,8 +1193,8 @@ export default function OcrWorkbench({
                                   type="number"
                                   step="any"
                                   className="ocr-cell-in num"
-                                  value={ln.qty}
-                                  onChange={(e) => updateLine(idx, "qty", e.target.value)}
+                                  aria-label={`${C.colQty} ${idx + 1}`} value={ln.qty ?? ""}
+                                  onChange={(e) => updateLine(idx, "qty", e.target.value === "" ? null : Number(e.target.value))}
                                 />
                               </td>
                               <td>
@@ -1130,8 +1202,8 @@ export default function OcrWorkbench({
                                   type="number"
                                   step="0.01"
                                   className="ocr-cell-in num"
-                                  value={ln.rate}
-                                  onChange={(e) => updateLine(idx, "rate", e.target.value)}
+                                  aria-label={`${C.colRate} ${idx + 1}`} value={ln.rate ?? ""}
+                                  onChange={(e) => updateLine(idx, "rate", e.target.value === "" ? null : Number(e.target.value))}
                                 />
                               </td>
                               <td style={{ textAlign: "center" }}>
@@ -1147,8 +1219,8 @@ export default function OcrWorkbench({
                                   type="number"
                                   step="0.01"
                                   className="ocr-cell-in num strong"
-                                  value={ln.amount}
-                                  onChange={(e) => updateLine(idx, "amount", Number(e.target.value || 0))}
+                                  aria-label={`${C.colAmt} ${idx + 1}`} value={ln.amount ?? ""}
+                                  onChange={(e) => updateLine(idx, "amount", e.target.value === "" ? null : Number(e.target.value))}
                                 />
                               </td>
                               <td>
@@ -1183,9 +1255,13 @@ export default function OcrWorkbench({
                     <div className="ocr-figures-col">
                       <div className="ocr-fig-row">
                         <span>{C.subtotal}</span>
-                        <span>{fmtCurr(mathStatus?.linesSum ?? activeDoc.subtotal, activeDoc.currency)}</span>
+                        <input
+                          type="number" step="0.01" className="ocr-tot-in"
+                          aria-label={C.subtotal} value={activeDoc.subtotal ?? ""}
+                          onChange={(e) => updateDoc({ subtotal: e.target.value === "" ? null : Number(e.target.value) })}
+                        />
                       </div>
-                      {(activeDoc.discountAmount > 0 || activeDoc.shippingAmount > 0) && (
+                      {(activeEntry.originalDoc?.discountAmount > 0 || activeEntry.originalDoc?.shippingAmount > 0 || !mathStatus?.verified) && (
                         <>
                           <div className="ocr-fig-row">
                             <span>{C.discount}</span>
@@ -1193,7 +1269,7 @@ export default function OcrWorkbench({
                               type="number"
                               step="0.01"
                               className="ocr-tot-in"
-                              value={activeDoc.discountAmount}
+                              aria-label={C.discount} value={activeDoc.discountAmount}
                               onChange={(e) => updateDoc({ discountAmount: Number(e.target.value || 0) })}
                             />
                           </div>
@@ -1203,7 +1279,7 @@ export default function OcrWorkbench({
                               type="number"
                               step="0.01"
                               className="ocr-tot-in"
-                              value={activeDoc.shippingAmount}
+                              aria-label={C.shipping} value={activeDoc.shippingAmount}
                               onChange={(e) => updateDoc({ shippingAmount: Number(e.target.value || 0) })}
                             />
                           </div>
@@ -1215,8 +1291,8 @@ export default function OcrWorkbench({
                           type="number"
                           step="0.01"
                           className="ocr-tot-in"
-                          value={activeDoc.taxAmount}
-                          onChange={(e) => updateDoc({ taxAmount: Number(e.target.value || 0) })}
+                          aria-label={C.tax} value={activeDoc.taxAmount ?? ""}
+                          onChange={(e) => updateDoc({ taxAmount: e.target.value === "" ? null : Number(e.target.value) })}
                         />
                       </div>
                       {(activeDoc.docType === "receipt" || activeDoc.tipAmount > 0) && (
@@ -1237,8 +1313,8 @@ export default function OcrWorkbench({
                           type="number"
                           step="0.01"
                           className="ocr-tot-in grand"
-                          value={activeDoc.total}
-                          onChange={(e) => updateDoc({ total: Number(e.target.value || 0) })}
+                          aria-label={C.totalLabel(activeDoc.currency)} value={activeDoc.total ?? ""}
+                          onChange={(e) => updateDoc({ total: e.target.value === "" ? null : Number(e.target.value) })}
                         />
                       </div>
                     </div>
@@ -1257,14 +1333,14 @@ export default function OcrWorkbench({
 
           {/* Mobile Sticky Export Footer */}
           {readyDocs.length > 0 && (
-            <div className="ocr-mobile-bar">
-              <button type="button" className="btn btn-solid btn-sm" onClick={() => handleExportCsv()}>
+            <div className="ocr-mobile-bar" style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}>
+              <button type="button" className="btn btn-accent btn-sm" onClick={() => handleExport("xlsx")} aria-label={C.exportXlsx}>
+                Excel
+              </button>
+              <button type="button" className="btn btn-solid btn-sm" onClick={() => handleExport("csv")} aria-label={C.exportCsv}>
                 CSV
               </button>
-              <button type="button" className="btn btn-line btn-sm" onClick={handleExportXlsx}>
-                {C.exportXlsx}
-              </button>
-              <button type="button" className="btn btn-accent btn-sm" onClick={() => handleSendToEditor("recreate")}>
+              <button type="button" className="btn btn-line btn-sm" disabled={!activeDoc} style={{ whiteSpace: "normal", padding: "4px 6px", lineHeight: 1.2 }} onClick={() => handleSendToEditor("recreate")}>
                 {C.mobileMakePdf}
               </button>
             </div>

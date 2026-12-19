@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
 import InvoiceEditor from "@/components/InvoiceEditor";
@@ -51,6 +52,7 @@ export default async function SlugPage({ params }) {
           headline: v.h1,
           description: v.metaDescription || v.sub,
           url: `https://billcrafter.com/${v.slug}`,
+          dateModified: v.updated,
         })}
       />
       {v.faq?.length ? <JsonLd data={faqSchema(v.faq)} /> : null}
@@ -62,25 +64,37 @@ export default async function SlugPage({ params }) {
               {v.eyebrow ? <div className="eyebrow">{v.eyebrow}</div> : null}
               <h1>{v.h1}</h1>
               <p className="sub">{v.sub}</p>
-              <div className="meta">
-                <span>100% free · No sign-up</span>
-                <span>Instant PDF · No watermark</span>
-                <span>Vector PDF, never clipped</span>
-              </div>
+              {v.cta ? (
+                <div className="hero-cta">
+                  <a className="btn btn-solid" href="#editor">{v.cta}</a>
+                  {slug === "bill-generator" && <a className="btn btn-line" href="#examples">See 3 examples</a>}
+                  {slug === "receipt-maker" && <a className="btn btn-line" href="#examples">See 5 examples</a>}
+                  {slug === "photography-invoice-template" && (
+                    <Link className="btn btn-line" href="/templates/photography-elegant">Preview Elegant layout</Link>
+                  )}
+                </div>
+              ) : (
+                <div className="meta">
+                  <span>100% free · No sign-up</span>
+                  <span>Instant PDF · No watermark</span>
+                  <span>Vector PDF, never clipped</span>
+                </div>
+              )}
             </div>
             <div id="editor" className="editor-anchor">
               <InvoiceEditor
                 initialType={v.type}
                 initialScenario={v.scenario}
+                initialStyle={v.style}
                 initialStamp={v.stamp || (v.type === "receipt" ? "paid" : "")}
               />
             </div>
           </div>
         </section>
         <VerticalDetail v={v} />
-        <MarketingSections intro={v.intro} variant="slim" path={`/${v.slug}`} />
+        {!v.cta && <MarketingSections intro={v.intro} variant="slim" path={`/${v.slug}`} />}
       </main>
-      <SiteFooter />
+      <SiteFooter currentPath={`/${v.slug}`} />
     </>
   );
 }

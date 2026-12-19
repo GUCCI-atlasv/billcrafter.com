@@ -1,3 +1,4 @@
+import Link from "next/link";
 import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
 import InvoiceEditor from "@/components/InvoiceEditor";
@@ -19,9 +20,12 @@ export default function Home() {
             <div className="hero-head">
               <div className="eyebrow">Invoices · Estimates · Quotes · Receipts</div>
               <h1>Free Invoice Generator for Freelancers &amp; Small Businesses</h1>
-              <p className="sub">The invoice tool built for speed. Edit directly on the invoice — what you type is what you get. Create invoices, estimates, quotes and receipts, then download a clean PDF. No signup to download, keyboard-fast.</p>
-              <div className="meta"><span>No signup to download</span><span>Free &amp; unlimited editing</span><span>Vector PDF, never clipped</span></div>
+              <p className="sub">Create an invoice for your client. List your work, add any tax and check the balance before you download the PDF.</p>
               <HeroCta locale={DEFAULT_LOCALE} />
+              <p className="hero-quota" style={{ marginTop: 14 }}>
+                <Link className="underline" href="/bill-generator">Create an itemized bill</Link> to show what’s still due.{" "}
+                Already paid? <Link className="underline" href="/receipt-maker">Make a receipt</Link>.
+              </p>
             </div>
             <div id="editor" className="editor-anchor">
               <InvoiceEditor initialType="invoice" initialScenario="blank" />

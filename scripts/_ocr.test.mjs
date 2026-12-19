@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { OCR_SAMPLES, OCR_DISCREPANCY_DEMO, loadSampleDocument } from "../lib/ocrSamples.js";
-import { verifyOcrMath, ocrToEditorSnapshot } from "../lib/ocrSchema.js";
+import { normalizeOcrResult, verifyOcrMath, ocrToEditorSnapshot } from "../lib/ocrSchema.js";
 import { buildOcrCsv, buildOcrXlsxBytes } from "../lib/ocrClient.js";
 import { computeTotals } from "../lib/invoice.js";
 import { parseServiceAccount } from "../lib/server/gcpAuth.js";
@@ -28,6 +28,75 @@ const discDoc = loadSampleDocument(OCR_DISCREPANCY_DEMO.id).document;
 const discMath = verifyOcrMath(discDoc);
 assert.equal(discMath.verified, false);
 assert.equal(discMath.diff, 0.5);
+
+// Tutorial arithmetic. Unknown tax stays blank through editing and export.
+const fixture = {
+  currency: "USD", docType: "receipt", issueDate: "2026-12-19",
+  lineItems: [
+    { desc: "Box", qty: 2, rate: 30, amount: 60 },
+    { desc: "Lamp", qty: 1, rate: 40, amount: 40 },
+  ],
+  taxAmount: 8, total: 108,
+};
+const good = normalizeOcrResult(fixture);
+assert.equal(verifyOcrMath(good).verified, true);
+const misread = normalizeOcrResult({ ...fixture, lineItems: [fixture.lineItems[0], { ...fixture.lineItems[1], rate: 46, amount: 46 }] });
+assert.equal(verifyOcrMath(misread).computedTotal, 114);
+assert.equal(verifyOcrMath(misread).diff, -6);
+assert.equal(misread.lineItems[1].amount, 46);
+assert.equal(misread.total, 108);
+const rowError = verifyOcrMath({ ...good, lineItems: [good.lineItems[0], { ...good.lineItems[1], rate: 46 }] });
+assert.equal(rowError.verified, false);
+assert.deepEqual(rowError.lineDiffs, [{ number: 2, calculated: 46, amount: 40, diff: -6 }]);
+for (const patch of [
+  { taxAmount: null, total: 100 }, { taxAmount: undefined, total: 100 },
+  { total: null }, { lineItems: [] }, { taxIncluded: true },
+  { discountAmount: 2, total: 106 }, { shippingAmount: 4, total: 112 },
+]) {
+  const result = verifyOcrMath(normalizeOcrResult({ ...fixture, ...patch }));
+  assert.equal(result.verified, false);
+  assert.ok(result.review.length);
+  assert.equal(result.computedTotal, null);
+}
+assert.equal(verifyOcrMath({ ...good, taxAmount: 0, total: 100 }).verified, true);
+assert.equal(verifyOcrMath({ ...good, total: 108.01 }).verified, false);
+assert.equal(verifyOcrMath({ ...good, subtotal: 98 }).subtotalDiff, -2);
+
+const missingTax = normalizeOcrResult({ ...fixture, taxAmount: null, total: 100 });
+assert.equal(missingTax.taxAmount, null);
+const blankTaxLedger = buildOcrCsv(missingTax, "ledger").split("\r\n")[1].split(",");
+assert.equal(blankTaxLedger[10], "");
+assert.equal(blankTaxLedger[14], "Review");
+const yen = { ...good, currency: "JPY" };
+assert.match(buildOcrCsv(good, "itemized"), /,2,30.00,Yes,60.00,100.00,8.00,0.00,108.00,/);
+assert.match(buildOcrCsv(yen, "itemized"), /,2,30,Yes,60,100,8,0,108,/);
+// The OpenXML builder stores sheet XML without compression.
+const workbook = docs => new TextDecoder().decode(buildOcrXlsxBytes(docs));
+const usdBook = workbook(good);
+assert.match(usdBook, /name="Summary".*name="Line Items"/);
+assert.match(usdBook, /<c r="J2" s="2"><v>108<\/v>/);
+assert.match(usdBook, /<c r="J3" s="2"><v>40<\/v>/);
+assert.match(usdBook, /<f>SUM\(J2:J3\)<\/f><v>100<\/v>/);
+assert.match(workbook(yen), /<c r="J2" s="5"><v>108<\/v>/);
+assert.doesNotMatch(workbook([good, yen]), /<f>SUM/);
+assert.match(workbook(missingTax), /Needs review/);
+assert.doesNotMatch(workbook(missingTax), /<f>SUM\(H2:/);
+for (const key of ["qty", "rate", "amount"]) {
+  const line = { desc: "Check this line", qty: 1, rate: 10, amount: 10 };
+  const zero = normalizeOcrResult({ ...fixture, lineItems: [{ ...line, [key]: 0 }] });
+  assert.equal(zero.lineItems[0][key], 0);
+  assert.equal(verifyOcrMath(zero).lineDiffs.length, 1);
+  const missing = normalizeOcrResult({ ...fixture, lineItems: [{ ...line, [key]: null }], total: 18 });
+  assert.equal(missing.lineItems[0][key], null);
+  assert.equal(verifyOcrMath(missing).verified, false);
+  assert.equal(verifyOcrMath(missing).computedTotal, null);
+}
+const unknownReceipt = ocrToEditorSnapshot(good);
+assert.equal(unknownReceipt.adj.paid, 0);
+assert.equal(unknownReceipt.stamp, "");
+const partialReceipt = ocrToEditorSnapshot({ ...good, amountPaid: 40 });
+assert.equal(partialReceipt.adj.paid, 40);
+assert.equal(partialReceipt.stamp, "");
 
 // 3. Verify CSV presets (UTF-8 BOM + expected row counts)
 for (const preset of ["itemized", "ledger", "accounting"]) {

@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS analytics_log (
   format      TEXT,
   referrer    TEXT,
   ua          TEXT,
+  details     TEXT,
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_analytics_created ON analytics_log(created_at DESC);

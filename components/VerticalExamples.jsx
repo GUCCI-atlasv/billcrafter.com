@@ -1,15 +1,13 @@
 "use client";
 
-// Page-unique, interactive industry examples & decision tables for the top
-// organic landing pages (`/estimate-generator`, `/quote-generator`,
-// `/receipt-maker`, `/bill-generator`).
-// Clicking "Use this example in editor" dispatches `bc:load-example` so the live
-// WYSIWYG sheet above pre-fills immediately without a page reload.
-
 import Link from "next/link";
+import { money, roundMoney } from "@/lib/invoice";
+import { BILL_EXAMPLES, RECEIPT_EXAMPLES } from "@/lib/verticalExamples";
+import { fmtDate } from "@/lib/site";
 
 const ESTIMATE_EXAMPLES = [
   {
+    id: "estimate_bathroom",
     title: "Bathroom Remodel Estimate (Contractor)",
     tag: "Labor + Taxed Materials",
     total: "$4,462.20",
@@ -44,6 +42,7 @@ const ESTIMATE_EXAMPLES = [
     },
   },
   {
+    id: "estimate_cleaning",
     title: "Commercial Deep Clean Estimate",
     tag: "Sq Ft + Add-Ons",
     total: "$985.00",
@@ -75,168 +74,86 @@ const ESTIMATE_EXAMPLES = [
   },
 ];
 
-const RECEIPT_EXAMPLES = [
-  {
-    title: "Cash Payment Receipt (Service / Trade)",
-    tag: "PAID in Cash · $0 Balance",
-    total: "$285.00",
-    note: "Method: Cash on completion · Signed proof of payment",
-    lines: [
-      ["Emergency garbage disposal replacement — labor", "$165.00"],
-      ["1/2 HP Badger disposal unit & P-trap kit", "$120.00"],
-    ],
-    snapshot: {
-      type: "receipt",
-      tpl: "compact",
-      stamp: "paid",
-      currency: "USD",
-      items: [
-        { desc: "Garbage disposal replacement — labor", detail: "Remove jammed unit, wire & leak-test", qty: 1, rate: 165, tax: false },
-        { desc: "1/2 HP disposal unit & PVC discharge kit", detail: "3-year manufacturer warranty", qty: 1, rate: 120, tax: false },
-      ],
-      adj: { taxRate: 0, discVal: 0, discType: "pct", shipping: 0, paid: 285, depositVal: 0, depositType: "pct" },
-      f: {
-        fromName: "Oakridge Plumbing & Handyman",
-        fromDetails: "742 Evergreen Way, Austin, TX 78745",
-        toName: "Marcus Vance",
-        toDetails: "89 Rainey St, Unit 12B, Austin, TX",
-        invNo: "REC-2026-089",
-        payMethod: "Cash",
-        notes: "Paid in full in cash upon job completion. 1-year workmanship guarantee.",
-      },
-    },
-  },
-  {
-    title: "50% Booking Deposit Receipt (Partial Paid)",
-    tag: "Deposit Received · Balance Shown",
-    total: "$1,200.00 paid of $2,400.00",
-    note: "Method: Zelle transfer · Shows remaining $1,200.00 due",
-    lines: [
-      ["Event photography full-day package (8 hours)", "$2,000.00"],
-      ["Edited high-res gallery & print release", "$400.00"],
-    ],
-    snapshot: {
-      type: "receipt",
-      tpl: "elegant",
-      stamp: "",
-      currency: "USD",
-      items: [
-        { desc: "Full-day event photography coverage", detail: "8 hours on-site, two camera bodies", qty: 1, rate: 2000, tax: false },
-        { desc: "High-resolution retouched gallery", detail: "250+ photos delivered within 14 days", qty: 1, rate: 400, tax: false },
-      ],
-      adj: { taxRate: 0, discVal: 0, discType: "pct", shipping: 0, paid: 1200, depositVal: 0, depositType: "pct" },
-      f: {
-        fromName: "Lens & Light Studio",
-        fromDetails: "14 Harbor St, San Diego, CA 92101",
-        toName: "Sarah & Tom Chen",
-        toDetails: "October 18 venue booking",
-        invNo: "REC-2026-054",
-        payMethod: "Zelle (#ZL-88410)",
-        notes: "Confirms $1,200.00 (50%) booking retainer received. Remaining $1,200.00 balance due 7 days prior to event.",
-      },
-    },
-  },
-];
+function loadIntoEditor({ snapshot, id: exampleId }) {
+  window.dispatchEvent(new CustomEvent("bc:load-example", { detail: { snapshot, exampleId } }));
+}
 
-const BILL_EXAMPLES = [
-  {
-    title: "Retail Sale Bill (Shop Counter)",
-    tag: "Itemized · Sales Tax 8.25%",
-    total: "$242.97",
-    note: "Due on receipt · 30-day returns with this bill",
-    lines: [
-      ["Cordless drill kit, 20V", "$129.00"],
-      ["LED shop light × 2 @ $34.99", "$69.98"],
-      ["Wood screws, 1 lb box × 3 @ $8.49", "$25.47"],
-    ],
-    snapshot: {
-      type: "invoice",
-      tpl: "compact",
-      currency: "USD",
-      items: [
-        { desc: "Cordless drill kit, 20V", detail: "2 batteries + charger", qty: 1, rate: 129, tax: true },
-        { desc: "LED shop light, 4 ft", detail: "5,000 lumens, linkable", qty: 2, rate: 34.99, tax: true },
-        { desc: "Wood screws, 1 lb box", detail: "#8 × 1-1/4\"", qty: 3, rate: 8.49, tax: true },
-      ],
-      adj: { taxRate: 8.25, discVal: 0, discType: "pct", shipping: 0, paid: 0, depositVal: 0, depositType: "pct" },
-      f: {
-        fromName: "Riverbend Hardware & Supply",
-        fromDetails: "1180 Main St, Boise, ID 83702 · (555) 410-2280",
-        toName: "Walk-in customer",
-        toDetails: "",
-        invNo: "BILL-2026-0412",
-        payNote: "Cash, card, or tap to pay at the counter",
-        notes: "Payment due on receipt. Returns accepted within 30 days with this bill.",
-      },
-    },
-  },
-  {
-    title: "Service Bill (Computer Repair)",
-    tag: "Labor + Taxed Parts",
-    total: "$264.23",
-    note: "Net 7 · Tax on parts only (7%)",
-    lines: [
-      ["Diagnostic & data check", "$49.00"],
-      ["Repair labor (1.5 hrs @ $80)", "$120.00"],
-      ["1 TB SSD + migration (taxed)", "$89.00"],
-    ],
-    snapshot: {
-      type: "invoice",
-      tpl: "modern",
-      currency: "USD",
-      items: [
-        { desc: "Diagnostic & data check", detail: "Hardware scan, drive health report", qty: 1, rate: 49, tax: false },
-        { desc: "Repair labor", detail: "Drive replacement, OS migration, testing", qty: 1.5, rate: 80, tax: false },
-        { desc: "1 TB SSD", detail: "Replaces failing 500 GB hard drive", qty: 1, rate: 89, tax: true },
-      ],
-      adj: { taxRate: 7, discVal: 0, discType: "pct", shipping: 0, paid: 0, depositVal: 0, depositType: "pct" },
-      f: {
-        fromName: "Northgate Computer Repair",
-        fromDetails: "52 Northgate Plaza, Raleigh, NC 27609\nhelp@northgaterepair.example",
-        toName: "Priya Raman",
-        toDetails: "priya.raman@example.com",
-        invNo: "BILL-2026-0187",
-        payNote: "Card or bank transfer within 7 days",
-        notes: "Old drive returned to the customer. 90-day warranty on labor; SSD covered by the manufacturer's 5-year warranty.",
-      },
-    },
-  },
-  {
-    title: "Catering Bill With Deposit Paid",
-    tag: "30% Paid · Balance Due",
-    total: "$697.50 paid of $2,325.00",
-    note: "Shows the $1,627.50 balance due before the event",
-    lines: [
-      ["Buffet catering, 60 guests @ $32", "$1,920.00"],
-      ["Bartender service (5 hrs @ $45)", "$225.00"],
-      ["Tables, linens & chafing dishes", "$180.00"],
-    ],
-    snapshot: {
-      type: "invoice",
-      tpl: "elegant",
-      currency: "USD",
-      items: [
-        { desc: "Buffet catering", detail: "Two mains, three sides, dessert · 60 guests", qty: 60, rate: 32, tax: false },
-        { desc: "Bartender service", detail: "Licensed bartender, 5 hours", qty: 5, rate: 45, tax: false },
-        { desc: "Equipment rental", detail: "Tables, linens & chafing dishes", qty: 1, rate: 180, tax: false },
-      ],
-      adj: { taxRate: 0, discVal: 0, discType: "pct", shipping: 0, paid: 697.5, depositVal: 0, depositType: "pct" },
-      f: {
-        fromName: "Coastline Event Catering",
-        fromDetails: "300 Harbor Blvd, Tampa, FL 33602\nevents@coastlinecatering.example",
-        toName: "Lena Ortiz",
-        toDetails: "Ortiz family reunion · Saturday, June 13",
-        invNo: "BILL-2026-0233",
-        payNote: "Bank transfer or card — balance due 7 days before the event",
-        notes: "30% booking deposit of $697.50 received with thanks. Remaining balance of $1,627.50 due 7 days before the event.",
-      },
-    },
-  },
-];
+function ExampleCard({ example }) {
+  const { id, title, snapshot, totals } = example;
+  const { type, items, adj, f, currency } = snapshot;
+  const receipt = type === "receipt";
+  const format = (amount) => money(amount, currency);
+  const status = receipt ? (snapshot.stamp === "paid" ? "Paid in full" : "Deposit received") : null;
+  return (
+    <article className="vex-card" aria-labelledby={id}>
+      <div>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <h3 id={id} style={{ fontSize: 16.5 }}>{title}</h3>
+          {status && <span className="badge">{status}</span>}
+        </div>
+        {receipt && (
+          <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+            {f.payMethod} · Received <time dateTime={f.dueDate}>{fmtDate(f.dueDate)}</time>
+          </p>
+        )}
+        {f.svcFrom && (
+          <p className="muted" style={{ fontSize: 13 }}>
+            Service on <time dateTime={f.svcFrom}>{fmtDate(f.svcFrom)}</time> · {f.svcScope}
+          </p>
+        )}
+        <div className="vex-lines">
+          {items.map((item) => (
+            <div className="vex-line" key={item.desc}>
+              <span>
+                {item.desc}
+                {item.qty !== 1 && <> · {item.qty} × {format(item.rate)}</>}
+              </span>
+              <strong>{format(roundMoney(item.qty * item.rate))}</strong>
+            </div>
+          ))}
+        </div>
+        {adj.taxRate > 0 && (
+          <>
+            <div className="vex-line"><span>Subtotal</span><span>{format(totals.subtotal)}</span></div>
+            <div className="vex-line">
+              <span>Tax ({adj.taxRate}%{id === "bill_repair" ? " on SSD only" : ""})</span>
+              <span>{format(totals.taxAmt)}</span>
+            </div>
+          </>
+        )}
+        <div className="vex-line"><span>Total</span><span>{format(totals.total)}</span></div>
+        {adj.paid > 0 && (
+          <div className="vex-line"><span>Amount received</span><span>{format(adj.paid)}</span></div>
+        )}
+        <div className="vex-total"><span>Balance due</span><span>{format(totals.due)}</span></div>
+      </div>
+      <button type="button" className="btn btn-line" aria-describedby={id}
+        onClick={() => loadIntoEditor(example)}>
+        {receipt ? "Use this receipt" : "Use this bill"}
+      </button>
+    </article>
+  );
+}
 
-function loadIntoEditor(snapshot) {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent("bc:load-example", { detail: { snapshot } }));
+function ExampleList({ receipt = false }) {
+  const examples = receipt ? RECEIPT_EXAMPLES : BILL_EXAMPLES;
+  return (
+    <section className="band alt" id="examples" style={{ scrollMarginTop: 120 }}>
+      <div className="wrap">
+        <div className="eyebrow">{receipt ? "Receipt examples" : "Bill examples"} · USD</div>
+        <h2>{receipt ? "Choose a receipt for the payment you received." : "Start with a sale, a repair or an event."}</h2>
+        <p className="lead" style={{ maxWidth: 700 }}>
+          {receipt
+            ? "Check the payment method, date and balance. Choose an example to edit the details for your customer."
+            : "Compare the charges below, then load a bill to change quantities, prices and payments."}
+          {" "}Tax rates are for illustration only.
+        </p>
+        <div className="vex-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" }}>
+          {examples.map((example) => <ExampleCard key={example.id} example={example} />)}
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export default function VerticalExamples({ slug }) {
@@ -275,7 +192,7 @@ export default function VerticalExamples({ slug }) {
                 <button
                   type="button"
                   className="btn btn-line btn-sm"
-                  onClick={() => loadIntoEditor(ex.snapshot)}
+                  onClick={() => loadIntoEditor(ex)}
                 >
                   Use this example in editor ↑
                 </button>
@@ -365,62 +282,22 @@ export default function VerticalExamples({ slug }) {
   if (slug === "bill-generator") {
     return (
       <>
-        <section className="band alt" id="examples">
-          <div className="wrap">
-            <div className="eyebrow">Ready-to-use bill examples</div>
-            <h2>Start from a shop, service or event bill in one click.</h2>
-            <p className="lead" style={{ maxWidth: 700 }}>
-              Load an example into the editor above, change the names and amounts, and download the bill as a PDF.
-              Totals and tax recalculate as you type.
-            </p>
-            <div className="vex-grid">
-              {BILL_EXAMPLES.map((ex) => (
-                <div className="vex-card" key={ex.title}>
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                      <h3 style={{ fontSize: 16.5 }}>{ex.title}</h3>
-                      <span className="badge">{ex.tag}</span>
-                    </div>
-                    <div className="vex-lines">
-                      {ex.lines.map(([l, r]) => (
-                        <div className="vex-line" key={l}>
-                          <span>{l}</span>
-                          <strong>{r}</strong>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="vex-total">
-                      <span>Bill total</span>
-                      <span>{ex.total}</span>
-                    </div>
-                    <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{ex.note}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-line btn-sm"
-                    onClick={() => loadIntoEditor(ex.snapshot)}
-                  >
-                    Use this bill in editor ↑
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="band" id="comparison">
+        <ExampleList />
+        <section className="band" id="comparison" style={{ scrollMarginTop: 120 }}>
           <div className="wrap">
             <div className="eyebrow">Bill vs. Invoice vs. Receipt</div>
-            <h2>Which one should you hand the customer?</h2>
+            <h2 id="comparison-heading">Which document does your customer need?</h2>
             <p className="lead" style={{ maxWidth: 720 }}>
-              A bill and an invoice are the same document used in different settings. A receipt is different: it
-              comes after payment, not before.
+              Need to request payment? Create an itemized bill. Already received money?{" "}
+              <Link href="/receipt-maker" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+                Make a receipt
+              </Link>{" "}for the amount you received.
             </p>
-            <div className="guide-table-wrap" style={{ marginTop: 22 }}>
+            <div className="guide-table-wrap" role="region" tabIndex={0} aria-labelledby="comparison-heading">
               <table className="guide-table">
                 <thead>
                   <tr>
-                    <th></th>
+                    <th>Feature</th>
                     <th>Bill (This Tool)</th>
                     <th>Invoice</th>
                     <th>Receipt</th>
@@ -431,13 +308,13 @@ export default function VerticalExamples({ slug }) {
                     <td><strong>When it is given</strong></td>
                     <td>At the counter or right after the job, usually face to face</td>
                     <td>After delivery, usually by email, business to business</td>
-                    <td>After the customer has paid</td>
+                    <td>After a full or partial payment</td>
                   </tr>
                   <tr>
                     <td><strong>What it asks for</strong></td>
-                    <td>Payment now or on receipt</td>
+                    <td>Payment of the outstanding balance</td>
                     <td>Payment by a due date (e.g. Net 14 / Net 30)</td>
-                    <td>Nothing — it confirms payment arrived</td>
+                    <td>Confirmation of the amount received</td>
                   </tr>
                   <tr>
                     <td><strong>Typical users</strong></td>
@@ -447,7 +324,7 @@ export default function VerticalExamples({ slug }) {
                   </tr>
                   <tr>
                     <td><strong>What is on it</strong></td>
-                    <td>Items, prices, tax, total, bill number and date</td>
+                    <td>Items, prices, tax, total, payments, balance, bill number and date</td>
                     <td>The same, plus payment terms and a due date</td>
                     <td>Items and total, plus payment method, date paid and balance</td>
                   </tr>
@@ -459,10 +336,6 @@ export default function VerticalExamples({ slug }) {
               <Link href="/" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
                 free invoice generator
               </Link>
-              . Already been paid? Hand over a receipt from the{" "}
-              <Link href="/receipt-maker" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
-                receipt maker
-              </Link>
               .
             </p>
           </div>
@@ -471,60 +344,6 @@ export default function VerticalExamples({ slug }) {
     );
   }
 
-  if (slug === "receipt-maker" || slug === "rent-receipt-maker") {
-    return (
-      <section className="band alt" id="examples">
-        <div className="wrap">
-          <div className="eyebrow">Instant receipt templates &amp; paper scanner</div>
-          <h2>Load a cash or deposit receipt example — or scan paper receipts to CSV.</h2>
-          {slug === "receipt-maker" && (
-            <div className="vex-grid">
-              {RECEIPT_EXAMPLES.map((ex) => (
-                <div className="vex-card" key={ex.title}>
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                      <h3 style={{ fontSize: 16.5 }}>{ex.title}</h3>
-                      <span className="badge">{ex.tag}</span>
-                    </div>
-                    <div className="vex-lines">
-                      {ex.lines.map(([l, r]) => (
-                        <div className="vex-line" key={l}>
-                          <span>{l}</span>
-                          <strong>{r}</strong>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="vex-total">
-                      <span>Receipt status</span>
-                      <span>{ex.total}</span>
-                    </div>
-                    <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{ex.note}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-line btn-sm"
-                    onClick={() => loadIntoEditor(ex.snapshot)}
-                  >
-                    Use this receipt in editor ↑
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="upgrade-banner" style={{ marginTop: 22, marginBottom: 0 }}>
-            <div className="txt">
-              <strong>Already holding paper receipts or vendor PDFs?</strong> Snap or drop receipt photos to
-              extract every item and total into a clean Excel / CSV spreadsheet right in your browser.
-            </div>
-            <Link className="btn btn-accent btn-sm" href="/receipt-to-csv-converter">
-              Scan Receipt Photo to CSV →
-            </Link>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
+  if (slug === "receipt-maker") return <ExampleList receipt />;
   return null;
 }

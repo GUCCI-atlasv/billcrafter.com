@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { TYPES, SCENARIOS } from "@/lib/invoice";
 import { TEMPLATES, catSlug } from "@/lib/templates";
+import { TemplateCaption } from "./TemplatePreview";
 
 const STYLE_NOTES = {
   modern: {
@@ -78,38 +79,58 @@ export default function TemplateDetail({ t }) {
     <section className="band">
       <div className="wrap">
         <div className="eyebrow">Template specification</div>
-        <h2>Inside the {t.name} {docLabel} template.</h2>
+        <h2>Inside the {t.exampleId ? styleInfo.label : t.name} {docLabel} template</h2>
         <div className="features" style={{ marginTop: 20 }}>
           <div className="feature">
             <h3>{styleInfo.label} layout &amp; print fit</h3>
             <p>{styleInfo.summary}</p>
           </div>
-          <div className="feature">
-            <h3>Pre-filled structure ({lineItems.length} sample {lineItems.length === 1 ? "row" : "rows"})</h3>
-            <p>
-              {sections.length > 0
-                ? `Grouped into ${sections.join(" and ")} sections with automatic subtotals. `
-                : ""}
-              {sampleTitles.length > 0
-                ? `Starts with examples like ${sampleTitles.join(", ")}. `
-                : ""}
-              {scen.timesheet ? "Includes a dated timesheet column and total-hours summary. " : ""}
-              {scen.jobAddr ? "Includes a separate Job Site / Service Address block. " : ""}
-              {scen.svc ? "Pre-configured with Service Period dates and visit frequency. " : ""}
-              {!sections.length && !scen.timesheet && !scen.jobAddr && !scen.svc
-                ? "Includes itemized description, quantity, unit rate, per-line tax toggle, and payment notes."
-                : ""}
-            </p>
-          </div>
-          <div className="feature">
-            <h3>Tax, currency &amp; terms defaults</h3>
-            <p>
-              {scen.tax > 0
-                ? `Opens with a sample ${scen.tax}% tax rate and per-line taxable toggles so you can separate taxed materials or parts from non-taxed labor.`
-                : "Opens with a 0% default tax rate — enter any VAT, GST, or sales tax rate and mark individual lines taxable as needed."}{" "}
-              {scen.notes ? `Sample terms: “${scen.notes}”` : ""}
-            </p>
-          </div>
+          {t.exampleId ? (
+            <>
+              <div className="feature">
+                <h3>{t.docType === "receipt" ? "Service date and payment date" : "Three separate charges"}</h3>
+                <p>{t.docType === "receipt"
+                  ? "The service period shows when the cleaning took place. “Paid on” shows when the bank transfer arrived."
+                  : "The shoot has a flat fee, retouching is priced per image and the one-year print license has its own line."}</p>
+              </div>
+              <div className="feature">
+                <h3>Original sample (USD)</h3>
+                <p><TemplateCaption t={t} /></p>
+                <p>{t.docType === "receipt"
+                  ? "For a partial payment, enter only what you received."
+                  : "Record a deposit only once it arrives. Changing the image count updates the balance and leaves the payment intact."}</p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="feature">
+                <h3>Pre-filled structure ({lineItems.length} sample {lineItems.length === 1 ? "row" : "rows"})</h3>
+                <p>
+                  {sections.length > 0
+                    ? `Grouped into ${sections.join(" and ")} sections with automatic subtotals. `
+                    : ""}
+                  {sampleTitles.length > 0
+                    ? `Starts with examples like ${sampleTitles.join(", ")}. `
+                    : ""}
+                  {scen.timesheet ? "Includes a dated timesheet column and total-hours summary. " : ""}
+                  {scen.jobAddr ? "Includes a separate Job Site / Service Address block. " : ""}
+                  {scen.svc ? "Pre-configured with Service Period dates and visit frequency. " : ""}
+                  {!sections.length && !scen.timesheet && !scen.jobAddr && !scen.svc
+                    ? "Includes itemized description, quantity, unit rate, per-line tax toggle, and payment notes."
+                    : ""}
+                </p>
+              </div>
+              <div className="feature">
+                <h3>Tax, currency &amp; terms defaults</h3>
+                <p>
+                  {scen.tax > 0
+                    ? `Opens with a sample ${scen.tax}% tax rate and per-line taxable toggles so you can separate taxed materials or parts from non-taxed labor.`
+                    : "Opens with a 0% default tax rate — enter any VAT, GST, or sales tax rate and mark individual lines taxable as needed."}{" "}
+                  {scen.notes ? `Sample terms: “${scen.notes}”` : ""}
+                </p>
+              </div>
+            </>
+          )}
         </div>
 
         {related.length > 0 && (
@@ -121,7 +142,7 @@ export default function TemplateDetail({ t }) {
                 <Link key={r.slug} className="tpl-card" href={`/templates/${r.slug}`}>
                   <div className="mono">{(TYPES[r.docType] || TYPES.invoice).word[0]}</div>
                   <div className="nm">{r.name}</div>
-                  <div className="ds">{r.blurb}</div>
+                  <div className="ds"><TemplateCaption t={r} /></div>
                 </Link>
               ))}
             </div>

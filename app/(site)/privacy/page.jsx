@@ -11,7 +11,7 @@ export const metadata = {
 // Fully static: legal copy is edited in-repo, so a redeploy refreshes it.
 export const dynamic = "force-static";
 
-const UPDATED = "November 15, 2026";
+const UPDATED = "December 19, 2026";
 
 export default function Privacy() {
   return (
@@ -33,6 +33,7 @@ export default function Privacy() {
             <li><strong>Account credentials.</strong> When you create an account we store your email address and a <strong>hashed</strong> password (never plain text). Magic-link sign-in creates a short-lived one-time token in Cloudflare KV. Google sign-in (when used) provides your basic profile email.</li>
             <li><strong>Saved billing records.</strong> Business profiles, clients, saved items, and documents you choose to save while signed in, plus optional e-signature PDFs and audit records (timestamp, IP address, user agent, SHA-256 hash, and consent wording).</li>
             <li><strong>Quota &amp; rate-limit counters.</strong> Daily IP/account counters needed to enforce free-tier limits ({QUOTA_POLICY.pdfGuestDaily} guest PDF export/day, {QUOTA_POLICY.ocrGuestDaily} guest / {QUOTA_POLICY.ocrMemberDaily} member OCR scans/day, and {QUOTA_POLICY.emailDailyLimit} outbound emails/day, resetting at 00:00 UTC).</li>
+            <li><strong>Feature usage.</strong> We record actions such as loading an example, editing a draft and exporting a file. These events use predefined page and example labels and flags such as whether you edited the draft before export. They exclude names, email addresses, amounts, document numbers, filenames and scanned text.</li>
             <li><strong>Contact form submissions.</strong> Name, email, and message submitted through the contact page.</li>
             <li><strong>Operational &amp; security logs.</strong> Request metadata (such as IP address, browser user agent, and status codes) handled by Cloudflare and our Worker logs for abuse prevention and reliability.</li>
           </ul>
@@ -40,7 +41,7 @@ export default function Privacy() {
           <h2 id="drafts">2. Unregistered browser drafts</h2>
           <ul>
             <li><strong>Where drafts live.</strong> Before you sign in, in-progress drafts are auto-saved solely in your browser’s <code>localStorage</code> (keyed per tool path) and are <strong>not</strong> transmitted to BillCrafter servers on keystrokes.</li>
-            <li><strong>Retention &amp; clearing.</strong> Local drafts expire after 7 days of inactivity, or immediately when you click <strong>Reset</strong> or clear your browser’s site data.</li>
+            <li><strong>Retention &amp; clearing.</strong> If you confirm a switch to an example, we keep a copy of your previous draft in the same browser so you can restore it. Drafts expire after 7 days of inactivity and are removed when the tool next checks them. Click <strong>Reset</strong> to clear both drafts for that tool or clear your browser’s site data.</li>
             <li><strong>Backups.</strong> Clearing browser storage or switching browsers/devices removes unregistered drafts. Download your PDF or sign in with a free account to back up documents across devices.</li>
           </ul>
 

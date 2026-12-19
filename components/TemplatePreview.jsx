@@ -1,13 +1,14 @@
 // A true-to-life miniature of a template. It renders the SAME markup and the SAME
 // .sheet.{style} CSS the real editor uses, scaled down — so what you see in the
 // gallery is exactly what you get when you open it. No screenshot assets needed.
-import { SCENARIOS, TYPES, money } from "@/lib/invoice";
+import Link from "next/link";
+import { SCENARIOS, TYPES, computeTotals, money } from "@/lib/invoice";
+import { scenarioDraft } from "@/lib/documentDraft";
 
 const CLIENTS = {
   freelance: "Northwind Co.",
   contractor: "The Delgado Residence",
   consulting: "Acme Holdings",
-  photography: "Sarah & Tom Chen",
   videography: "Lumen Media",
   design: "Fable Studio",
   cleaning: "Cedar Park Offices",
@@ -20,15 +21,49 @@ const CLIENTS = {
   catering: "Vertex Corp Events",
 };
 
-export default function TemplatePreview({ t }) {
-  const s = SCENARIOS[t.scenario] || SCENARIOS.freelance;
-  const ty = TYPES[t.docType] || TYPES.invoice;
-  const items = (s.items || []).slice(0, 3);
+function sampleAmounts(t) {
+  const { items, adj } = scenarioDraft(t.scenario, t.docType, t.style, t.accent, "USD");
+  return { ...computeTotals(items, adj), paid: adj.paid };
+}
 
-  const subtotal = items.reduce((n, i) => n + (i.qty || 0) * (i.rate || 0), 0);
-  const taxAmt = subtotal * ((s.tax || 0) / 100);
-  const total = subtotal + taxAmt;
-  const client = CLIENTS[t.scenario] || "Northwind Co.";
+// Keep the amounts in the readable card text, even where the miniature is cropped.
+export function TemplateCaption({ t }) {
+  if (!t.exampleId) return t.blurb;
+  const { paid, due, total } = sampleAmounts(t);
+  const s = SCENARIOS[t.scenario];
+  return (
+    <>
+      {t.docType === "receipt"
+        ? `Payment received${due === 0 ? " in full" : ""} by ${s.payMethod.toLowerCase()}.`
+        : `Total ${money(total)}. Deposit received ${money(paid)}.`}{" "}
+      {t.docType === "receipt" && `Amount received ${money(paid)}. `}
+      Balance {money(due)}.
+    </>
+  );
+}
+
+export function TemplateCard({ t, onNavigate }) {
+  return (
+    <Link id={`template-${t.slug}`} className="tpl-lib-card focus-visible:outline focus-visible:outline-offset-2" href={`/templates/${t.slug}`} onNavigate={onNavigate}>
+      <div className="tpl-preview-wrap">
+        <TemplatePreview t={t} />
+        <span className="tpl-badge" style={{ background: t.accent }}>{TYPES[t.docType].word}</span>
+        <span className="tpl-cta">Use this template</span>
+      </div>
+      <div className="tpl-lib-meta">
+        <div className="nm">{t.name}</div>
+        <div className="ds"><TemplateCaption t={t} /></div>
+      </div>
+    </Link>
+  );
+}
+
+export default function TemplatePreview({ t }) {
+  const s = SCENARIOS[t.scenario];
+  const ty = TYPES[t.docType];
+  const items = s.items.filter((i) => i.section === undefined);
+  const { subtotal, taxAmt, total, paid, due } = sampleAmounts(t);
+  const client = s.toName || CLIENTS[t.scenario] || "Northwind Co.";
 
   return (
     <div className="tpl-preview" aria-hidden="true">
@@ -44,25 +79,26 @@ export default function TemplatePreview({ t }) {
             </div>
             <div className="inv-meta">
               <div className="inv-word">{ty.word}</div>
-              <div className="metarow"><span>No.</span> {ty.prefix}-0042</div>
-              <div className="metarow"><span>Issued</span> Jul 8, 2026</div>
-              <div className="metarow"><span>{ty.d2}</span> Jul 22, 2026</div>
+              <div className="metarow"><span>No.</span> {ty.prefix}-0001</div>
+              <div className="metarow"><span>Issued</span> {s.issueDate || "Jul 8, 2026"}</div>
+              <div className="metarow"><span>{ty.d2}</span> {s.dueDate || (ty.method ? "Jul 8, 2026" : "Jul 22, 2026")}</div>
+              {ty.method && s.payMethod && <div className="metarow"><span>Method</span> {s.payMethod}</div>}
             </div>
           </div>
 
           <div className="billto">
             <div className="tag">{ty.party}</div>
             <div className="se cli">{client}</div>
-            <div style={{ fontSize: 11.5, color: "#6E747A" }}>accounts@example.com</div>
+            <div style={{ fontSize: 11.5, color: "#6E747A" }}>{s.toDetails || "accounts@example.com"}</div>
           </div>
 
           <table className="inv">
             <thead>
               <tr>
-                <th>Description</th>
-                <th className="num">Qty</th>
-                <th className="num">Rate</th>
-                <th className="num">Amount</th>
+                <th className="col-desc">Description</th>
+                <th className="num col-qty">Qty</th>
+                <th className="num col-rate">Rate</th>
+                <th className="num col-amt">Amount</th>
               </tr>
             </thead>
             <tbody>
@@ -86,14 +122,18 @@ export default function TemplatePreview({ t }) {
                 <tr><td>Subtotal</td><td className="num">{money(subtotal)}</td></tr>
                 {s.tax ? <tr><td>Tax ({s.tax}%)</td><td className="num">{money(taxAmt)}</td></tr> : null}
                 <tr className="grand"><td>{ty.total}</td><td className="num">{money(total)}</td></tr>
+                {paid > 0 && <>
+                  <tr><td>Amount received</td><td className="num">{money(paid)}</td></tr>
+                  <tr><td>Balance</td><td className="num">{money(due)}</td></tr>
+                </>}
               </tbody>
             </table>
           </div>
 
-          <div className="inv-foot">
+          {s.notes && <div className="inv-foot">
             <span className="tag">Notes</span>
             <div style={{ fontSize: 11.5, color: "#5b6066" }}>{s.notes}</div>
-          </div>
+          </div>}
         </div>
       </div>
     </div>

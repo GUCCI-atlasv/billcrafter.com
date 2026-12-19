@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CURRENCIES, TYPES, ACCENTS, SCENARIOS, CRYPTO, isCrypto, money, computeTotals, sectionSubtotal, nextInvNo, currencyDecimals, roundMoney, taxModeOf } from "@/lib/invoice";
+import { CURRENCIES, TYPES, ACCENTS, SCENARIOS, CRYPTO, isCrypto, money, computeTotals, sectionSubtotal, nextInvNo, currencyDecimals, roundMoney, taxModeOf, paymentState, paymentStamp } from "@/lib/invoice";
+import { EMPTY_FIELDS, EMPTY_ADJUSTMENTS, STYLES, todayISO, defaultDueDays, scenarioDraft, exampleDraft } from "@/lib/documentDraft";
+import { PaymentRows } from "./PaymentRows";
 import { qrSvg } from "@/lib/qr";
 import { docType, t, intlTag, localeCurrency, localeTaxLabel, localeTaxPresets, stampLabel, STAMP_KEYS } from "@/lib/i18n";
 import { edCopy } from "@/lib/editorI18n";
@@ -18,7 +20,7 @@ import SignatureModal from "@/components/SignatureModal";
 // server is the authority, this is only for showing the counter and gating the
 // UI early.
 //
-//   no account -> 1 PDF export per day (counted by IP), no status stamps
+//   no account -> 1 PDF export per day (counted by IP), PAID on settled receipts
 //   free account -> unlimited PDF exports and billing tools
 //
 // Print stays ungated on purpose — it's a browser function, and blocking it
@@ -34,9 +36,22 @@ const timeItem = (date) => ({ date, desc: "", detail: "", qty: 1, rate: 0, tax: 
 // Identified by `section !== undefined`; carries no qty/rate of its own.
 const sectionRow = (label = "") => ({ section: label });
 const MAX_PHOTOS = 6;
-const todayISO = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
-
-const STYLES = ["modern", "minimal", "classic", "band", "ruled", "compact", "elegant", "mono"];
+const newId = () => "inv_" + crypto.randomUUID();
+const editKey = (id) => "bc_first_edit:" + id;
+function readLocalDraft(key) {
+  try {
+    const draft = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(draft?.items) && draft.savedAt && Date.now() - draft.savedAt < 7 * 86400 * 1000) return draft;
+    if (draft) localStorage.removeItem(key);
+  } catch { /* Storage can be unavailable in private browsing. */ }
+  return null;
+}
+const initialExample = {
+  "/templates/receipt-modern": "receipt_modern",
+  "/templates/photography-elegant": "photography_elegant",
+  "/photography-invoice-template": "photography_invoice",
+  "/receipt-maker": "receipt_service",
+};
 
 export default function InvoiceEditor({ initialType = "invoice", initialScenario = "blank", initialStyle = "modern", initialAccent = ACCENTS[0], initialStamp = "", locale = "en", initialSnapshot = null, initialMode = "edit", onSaved, onLibrarySaved }) {
   const [type, setTypeState] = useState(initialType);
@@ -50,15 +65,13 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   // 2026-08 fix reopens as "gross" so it still shows the figures on the PDF the
   // client received; the user can convert it deliberately from the sheet.
   const [taxMode, setTaxMode] = useState("net");
-  const [items, setItems] = useState([blankItem()]);
-  const [adj, setAdj] = useState({ taxRate: 0, discVal: 0, discType: "pct", shipping: 0, paid: 0, depositVal: 0, depositType: "pct" });
-  const [f, setF] = useState({
-    fromName: "", fromDetails: "", toName: "", toDetails: "", jobAddr: "",
-    svcFrom: "", svcTo: "", svcFreq: "", svcScope: "", timesheet: false,
-    invNo: TYPES[initialType].prefix + "-0001", issueDate: "", dueDate: "",
-    poNo: "", payMethod: "", payNote: "", notes: "",
-    cryptoNet: "", cryptoAddr: "", cryptoTag: "", cryptoWarnOff: false,
-  });
+  // Dated examples can be rendered at build time, without a flash of a blank
+  // document or a time-dependent hydration mismatch.
+  const [prefill] = useState(() => SCENARIOS[initialScenario]?.issueDate && !initialSnapshot
+    ? scenarioDraft(initialScenario, initialType, initialStyle, initialAccent, localeCurrency(locale)) : null);
+  const [items, setItems] = useState(prefill?.items || [blankItem()]);
+  const [adj, setAdj] = useState(prefill?.adj || EMPTY_ADJUSTMENTS);
+  const [f, setF] = useState(prefill?.f || { ...EMPTY_FIELDS, invNo: TYPES[initialType].prefix + "-0001" });
   // Job photos on the document (before/after shots) and an optional milestone
   // payment schedule — both live on the sheet so they export with it.
   const [photos, setPhotos] = useState([]);      // [{ src, cap }]
@@ -96,6 +109,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   const [ocrImportedBanner, setOcrImportedBanner] = useState(null); // { mode, count } | null
   const touchedKeysRef = useRef(new Set());
   const readyForAutosaveRef = useRef(false);
+  const initializedRef = useRef(false);
   // The signature is part of the document, not a stamp applied to the finished
   // PDF: it renders inside the sheet, so it sits directly under the invoice like
   // any other field and exports in the right place. { png, name, at } | null
@@ -105,7 +119,13 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   const [savedProfiles, setSavedProfiles] = useState([]);
   const sheetRef = useRef(null);
   const lastFocusRef = useRef(null);
-  const idRef = useRef("inv_" + Date.now());
+  const idRef = useRef(null);
+  const draftRef = useRef({ source: "blank", edited: false, existing: false });
+  const replaceDialog = useRef(null);
+  const [pendingExample, setPendingExample] = useState(null);
+  const [sampleNotice, setSampleNotice] = useState("");
+  const [previousDraft, setPreviousDraft] = useState(null);
+  const [loadError, setLoadError] = useState("");
   // Set when the user explicitly removes the logo from this draft. Two things
   // depend on it: the auto-apply-profile effect must not put the logo straight
   // back, and saveProfile must write logo:null instead of omitting the field —
@@ -139,11 +159,35 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
       setTouchedCount(touchedKeysRef.current.size);
     }
   };
+  // Only user input handlers call this. Hydration, sample defaults and computed
+  // totals never count as edits, even when the same editor opens another draft.
+  function recordEdit() {
+    const meta = draftRef.current;
+    if (meta.edited || !readyForAutosaveRef.current) return;
+    meta.edited = true;
+    try { sessionStorage.setItem(editKey(idRef.current), "1"); } catch {}
+    trackEvent("first_doc_edit", { doc_type: type, ...eventSource() });
+  }
+  function eventSource() {
+    const { source, exampleId } = draftRef.current;
+    return { source, ...(exampleId ? { example_id: exampleId } : {}) };
+  }
+  function setAdjustment(key, value) {
+    const same = key.endsWith("Type") ? adj[key] === value : Number(adj[key]) === Number(value);
+    if (!same) recordEdit();
+    markTouched("adj:" + key);
+    setAdj((p) => ({ ...p, [key]: value }));
+  }
   const setField = (k, v) => {
+    if (v === f[k]) return;
+    if (["toName", "toDetails", "payMethod", "payNote", "cryptoNet", "cryptoAddr", "cryptoTag"].includes(k)
+        || (type === "receipt" && k === "dueDate")) recordEdit();
     markTouched("f:" + k);
     setF((p) => ({ ...p, [k]: v }));
   };
   const totals = useMemo(() => computeTotals(items, { ...adj, decimals: dec, taxMode }), [items, adj, dec, taxMode]);
+  const payment = paymentState(totals, adj, currency);
+  const visibleStamp = paymentStamp(stamp, payment);
   // Count non-empty user data lines so blank-canvas visitors who type >3 lines
   // (e.g. from + client + 2 line items, or 4 line items) get the local-autosave nudge.
   const enteredLineCount = useMemo(() => {
@@ -174,21 +218,22 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     return isNaN(d) ? iso : d.toLocaleDateString(INTL);
   };
 
-  const defaultDueDays = (docTypeKey, scenObj) => {
-    if (docTypeKey === "receipt") return 0;
-    if (scenObj && Number.isFinite(scenObj.validDays)) return scenObj.validDays;
-    if (docTypeKey === "estimate" || docTypeKey === "quote") return 30;
-    return 14;
-  };
   const draftStorageKey = () => {
     try { return "bc_autosave:" + (window.location.pathname || "/"); } catch { return "bc_autosave:/"; }
   };
 
   // ---- init (client only, avoids hydration mismatch) ----
   useEffect(() => {
+    // React can repeat mount effects. The OCR handoff is single-use.
+    if (initializedRef.current) {
+      readyForAutosaveRef.current = true;
+      return () => { readyForAutosaveRef.current = false; };
+    }
+    initializedRef.current = true;
     // Allow URL query parameters (?type=receipt&scenario=contractor&style=band&stamp=paid)
     // to pre-configure the editor on arrival, alongside path-based landing pages.
     let effType = initialType;
+    let effStyle = initialStyle;
     let effScen = initialScenario;
     let effStamp = initialStamp || (initialType === "receipt" ? "paid" : "");
     let hasQueryOverride = false;
@@ -198,9 +243,9 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
       const qScen = (qs.get("scenario") || qs.get("template") || "").toLowerCase();
       const qStyle = (qs.get("style") || "").toLowerCase();
       const qStamp = (qs.get("stamp") || "").toLowerCase();
-      if (TYPES[qType]) { effType = qType; hasQueryOverride = true; if (!qStamp && qType === "receipt") effStamp = "paid"; }
-      if (SCENARIOS[qScen]) { effScen = qScen; hasQueryOverride = true; }
-      if (STYLES.includes(qStyle)) { setTpl(qStyle); hasQueryOverride = true; }
+      if (Object.hasOwn(TYPES, qType)) { effType = qType; hasQueryOverride = true; if (!qStamp && qType === "receipt") effStamp = "paid"; }
+      if (Object.hasOwn(SCENARIOS, qScen) || qScen === "completedservice") { effScen = qScen === "completedservice" ? "completedService" : qScen; hasQueryOverride = true; }
+      if (STYLES.includes(qStyle)) { effStyle = qStyle; hasQueryOverride = true; }
       if (STAMP_KEYS.includes(qStamp) || qStamp === "none") { effStamp = qStamp === "none" ? "" : qStamp; hasQueryOverride = true; }
     } catch {}
 
@@ -224,7 +269,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
           sessionStorage.removeItem("bc_ocr_handoff");
           const parsedOcr = JSON.parse(rawOcr);
           if (parsedOcr?.snapshot && Array.isArray(parsedOcr.snapshot.items)) {
-            loadSnap(parsedOcr.snapshot);
+            loadSnap(parsedOcr.snapshot, { source: "ocr" });
             setOcrImportedBanner({ mode: parsedOcr.mode || "recreate", count: parsedOcr.count || 1 });
             restoredFromOcr = true;
           }
@@ -234,25 +279,24 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
 
     let restoredFromLocal = false;
     if (!initialSnapshot && !hasQueryOverride && !restoredFromOcr) {
-      try {
-        const rawDraft = localStorage.getItem(draftStorageKey());
-        if (rawDraft) {
-          const parsed = JSON.parse(rawDraft);
-          // Restore uncommitted local drafts edited within the last 7 days.
-          if (parsed && Array.isArray(parsed.items) && parsed.savedAt && (Date.now() - parsed.savedAt < 7 * 86400 * 1000)) {
-            loadSnap(parsed);
-            setDraftRestored(true);
-            restoredFromLocal = true;
-          }
-        }
-      } catch {}
+      const key = draftStorageKey();
+      const stored = readLocalDraft(key);
+      const backup = readLocalDraft(key + ":previous");
+      // Accepting an example can happen before the autosave timer fires.
+      const draft = !stored || (backup && backup.id === stored.id && backup.savedAt > stored.savedAt) ? backup : stored;
+      if (draft) {
+        loadSnap(draft);
+        if (backup && backup.id !== draft.id) setPreviousDraft(backup);
+        setDraftRestored(true);
+        restoredFromLocal = true;
+      }
     }
 
     if (initialSnapshot && initialSnapshot.items) {
       // Reopen or duplicate a saved invoice.
       loadSnap(initialSnapshot);
       if (initialMode === "duplicate") {
-        idRef.current = "inv_" + Date.now();
+        startDuplicate();
         setTaxMode("net"); // a duplicate is a new document, billed correctly
         setF((p) => ({ ...p, invNo: nextInvNo(initialSnapshot.invNo || initialSnapshot.f?.invNo || "INV-0001"), issueDate: todayISO(), dueDate: todayISO(14) }));
         setAdj((p) => ({ ...p, paid: 0 }));
@@ -263,66 +307,42 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
         try { const m = JSON.parse(localStorage.getItem("bc_srvmap") || "{}"); m[initialSnapshot.id] = initialSnapshot._id; localStorage.setItem("bc_srvmap", JSON.stringify(m)); } catch {}
       }
     } else if (!restoredFromLocal && !restoredFromOcr) {
-      setTypeState(effType);
-      setStamp(effStamp);
-      const scenObj = SCENARIOS[effScen];
-      const dueDays = defaultDueDays(effType, scenObj);
-      setF((p) => ({
-        ...p,
-        invNo: TYPES[effType].prefix + "-0001",
-        issueDate: todayISO(),
-        dueDate: todayISO(dueDays),
-      }));
-      if (effScen && effScen !== "blank") {
-        applyScenario(effScen, effType, effStamp);
-      } else if (effType === "receipt") {
-        setF((p) => ({ ...p, payMethod: p.payMethod || "Cash / Card", notes: "Payment received in full — thank you!" }));
-      } else if (effType === "quote") {
-        setF((p) => ({ ...p, notes: "Quote valid for 30 days from issue date. Thank you!" }));
-      } else if (effType === "estimate") {
-        setF((p) => ({ ...p, notes: "Estimate valid for 30 days from issue date. Thank you!" }));
-      }
+      const start = scenarioDraft(effScen, effType, effStyle, initialAccent, localeCurrency(locale), effStamp);
+      loadSnap(start, {
+        source: effScen === "blank" ? "blank" : "template", existing: false,
+        exampleId: !hasQueryOverride ? initialExample[window.location.pathname] : undefined,
+      });
     }
-    // Enable user-edit tracking only after initial hydration/scenario setup settles.
-    const tmr = setTimeout(() => { readyForAutosaveRef.current = true; }, 80);
-    // Allow below-the-fold example cards on landing pages to load directly into the editor
-    const onLoadExample = (ev) => {
-      const snap = ev?.detail?.snapshot;
-      if (!snap || !Array.isArray(snap.items)) return;
-      loadSnap(snap);
-      trackEvent("editor_start", { doc_type: snap.type || effType, source: "example" });
-      const anchor = document.getElementById("editor") || document.querySelector(".tool");
-      if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
-    };
-    window.addEventListener("bc:load-example", onLoadExample);
+    readyForAutosaveRef.current = true;
     // one visitor beacon per browser session
-    try { if (!sessionStorage.getItem("bc_visit")) { sessionStorage.setItem("bc_visit", "1"); track("visit"); } } catch {}
-    return () => {
-      clearTimeout(tmr);
-      window.removeEventListener("bc:load-example", onLoadExample);
-    };
+    try { if (!sessionStorage.getItem("bc_visit")) { sessionStorage.setItem("bc_visit", "1"); trackEvent("visit"); } } catch {}
+    return () => { readyForAutosaveRef.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Use the latest render's snapshot when the user chooses an example.
+  useEffect(() => {
+    const receive = (ev) => requestExample(ev.detail);
+    window.addEventListener("bc:load-example", receive);
+    return () => window.removeEventListener("bc:load-example", receive);
+  });
+
+  useEffect(() => {
+    if (pendingExample) replaceDialog.current?.showModal();
+  }, [pendingExample]);
 
   function flash(m) { setSavedMsg(m); clearTimeout(window._bcst); window._bcst = setTimeout(() => setSavedMsg(""), 1600); }
 
   // ---- analytics beacon (visitor IP + template usage + GA4 key events) ----
-  function track(event, extra) {
-    try {
-      fetch("/api/track", {
-        method: "POST", headers: { "content-type": "application/json" }, keepalive: true,
-        body: JSON.stringify({ event, path: location.pathname, referrer: document.referrer || "", ...extra }),
-      }).catch(() => {});
-    } catch {}
-  }
-  function trackExport(format) {
+  function trackExport(format, evidence) {
     const gaName = format === "email" ? "email_doc" : "generate_pdf";
     trackEvent(
       gaName,
       {
         doc_type: type,
         template_id: tpl,
-        from_ocr: Boolean(ocrImportedBanner),
+        ...evidence,
+        from_ocr: evidence.source === "ocr",
         signed_in: Boolean(user),
       },
       { event: "export", template: tpl, docType: type, format }
@@ -330,86 +350,83 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   }
 
   // ---- scenarios / templates ----
-  function applyScenario(key, targetType = type, explicitStamp) {
-    const s = SCENARIOS[key]; if (!s) return;
-    setActiveScenario(key);
-    const dueDays = defaultDueDays(targetType, s);
-    if (key !== "blank") {
-      // Adapt invoice-oriented contractor notes when loaded into an Estimate view.
-      const adaptedNotes = (targetType === "estimate" && key === "contractor")
-        ? "Estimate valid for 30 days. Good-faith projection of labor and materials; excludes permits or hidden structural repairs unless itemized. Converts to invoice on approval."
-        : s.notes;
-      const scenTotals = computeTotals(s.items, { taxRate: s.tax || 0, decimals: dec });
-      const resolvedPaid = s.paid !== undefined
-        ? s.paid
-        : ((s.paidFull || targetType === "receipt") ? scenTotals.total : 0);
-      setF((p) => ({
-        ...p,
-        fromName: s.name, fromDetails: s.details, payNote: s.pay, notes: adaptedNotes,
-        jobAddr: s.jobAddr || "",
-        payMethod: s.payMethod !== undefined ? s.payMethod : (targetType === "receipt" ? (p.payMethod || "Card / Bank transfer") : p.payMethod),
-        dueDate: todayISO(dueDays),
-        svcFrom: s.svc?.from || "", svcTo: s.svc?.to || "", svcFreq: s.svc?.freq || "", svcScope: s.svc?.scope || "",
-        timesheet: !!s.timesheet,
-      }));
-      setAdj((p) => ({ ...p, taxRate: s.tax || 0, paid: resolvedPaid, depositVal: s.deposit?.val || 0, depositType: s.deposit?.type || "pct" }));
-      setSchedule((s.schedule || []).map((r) => ({ ...r })));
-      setPhotos([]);
-      if (explicitStamp !== undefined) setStamp(explicitStamp);
-      else if (s.stamp) setStamp(s.stamp);
-    } else {
-      const blankNotes = targetType === "receipt" ? "Payment received in full — thank you!"
-        : targetType === "quote" ? "Quote valid for 30 days. Thank you!"
-        : targetType === "estimate" ? "Estimate valid for 30 days. Thank you!"
-        : s.notes;
-      setF((p) => ({ ...p, fromName: "", fromDetails: "", toName: "", toDetails: "", jobAddr: "",
-        svcFrom: "", svcTo: "", svcFreq: "", svcScope: "", timesheet: false, payNote: "", notes: blankNotes,
-        dueDate: todayISO(dueDays) }));
-      setAdj((p) => ({ ...p, taxRate: 0, paid: 0, depositVal: 0, depositType: "pct" }));
-      setSchedule([]);
-      setPhotos([]);
-    }
-    setItems(s.items.map((i) => ({ ...i })));
+  function needsConfirmation() {
+    return draftRef.current.existing || touchedKeysRef.current.size > 0 || sig || logo || photos.length || shareUrl
+      || history.some((doc) => doc.id === idRef.current);
   }
-  // A "receipt" template is a completed job marked paid in full.
-  function applyTemplate(key) {
-    markTouched("tpl:" + key);
-    if (key === "receipt") {
-      setActiveScenario("receipt");
-      const s = SCENARIOS.receipt || SCENARIOS.photography;
-      const t = computeTotals(s.items, { taxRate: s.tax || 0, decimals: dec });
-      setF((p) => ({
-        ...p,
-        fromName: s.name, fromDetails: s.details,
-        payMethod: s.payMethod || "Card ending 4242",
-        payNote: s.pay,
-        notes: s.notes || "Payment received in full — thank you!",
-        dueDate: todayISO(0),
-      }));
-      setItems(s.items.map((i) => ({ ...i })));
-      setAdj((p) => ({ ...p, taxRate: s.tax || 0, paid: t.total }));
-      setStamp("paid");
-      changeType("receipt", { keepStamp: true, keepDates: true });
+
+  function requestExample(detail) {
+    if (exportBusy || sharing || sending || pendingExample) return;
+    try {
+      const protect = needsConfirmation();
+      const draft = exampleDraft(detail, protect ? f.invNo : null);
+      const request = { draft, exampleId: detail.exampleId, protect, source: detail.source || "example" };
+      if (protect) setPendingExample(request);
+      else acceptExample(request);
+    } catch {
+      setLoadError("We couldn’t load that example. Your draft is unchanged. Please try again.");
+    }
+  }
+
+  function acceptExample({ draft, exampleId, protect, source }) {
+    replaceDialog.current?.close();
+    setPendingExample(null);
+    if (protect) {
+      // Keep the previous work separate from both the example and saved history.
+      // A full browser store must never silently discard a draft.
+      const previous = snapshot();
+      try {
+        localStorage.setItem(draftStorageKey() + ":previous", JSON.stringify(previous));
+      } catch {
+        setLoadError("We couldn’t keep a copy of this draft. Free up browser storage and try again.");
+        return;
+      }
+      setPreviousDraft(previous);
+    }
+    loadSnap(draft, { source, exampleId, existing: false });
+    setSampleNotice(source === "blank" ? "" : "Sample loaded. Replace the sample details before sending.");
+    if (source === "example") trackEvent("editor_start", { doc_type: draft.type, ...eventSource() });
+    requestAnimationFrame(() => {
+      const first = sheetRef.current?.querySelector("table.inv tbody tr:not(.sec-row) textarea");
+      first?.focus({ preventScroll: true });
+      const anchor = document.getElementById("editor") || sheetRef.current?.closest(".tool");
+      anchor?.scrollIntoView({ block: "start" });
+      if (first && first.getBoundingClientRect().bottom > window.innerHeight) first.scrollIntoView({ block: "center" });
+    });
+  }
+
+  function restorePrevious() {
+    // Toggling back also protects edits made to the newly loaded document.
+    const current = snapshot();
+    try {
+      localStorage.setItem(draftStorageKey() + ":previous", JSON.stringify(current));
+      localStorage.setItem(draftStorageKey(), JSON.stringify(previousDraft));
+    } catch {
+      setLoadError("We couldn’t restore the draft. Free up browser storage and try again.");
       return;
     }
-    applyScenario(key, type);
+    loadSnap(previousDraft);
+    setPreviousDraft(current);
+    setDraftRestored(true);
   }
+
+  function applyTemplate(key) {
+    const scenario = key === "receipt" ? "completedService" : key;
+    requestExample({
+      source: key === "blank" ? "blank" : "template",
+      snapshot: scenarioDraft(scenario, key === "receipt" ? "receipt" : type, tpl, accent, currency),
+    });
+  }
+
   function resetLocalDraft() {
-    try { localStorage.removeItem(draftStorageKey()); } catch {}
-    touchedKeysRef.current.clear();
-    setTouchedCount(0);
-    setDraftRestored(false);
-    const defaultStamp = initialStamp || (initialType === "receipt" ? "paid" : "");
-    setTypeState(initialType);
-    setStamp(defaultStamp);
-    setF((p) => ({
-      ...p,
-      toName: "", toDetails: "", poNo: "",
-      invNo: TYPES[initialType].prefix + "-0001",
-      issueDate: todayISO(),
-      dueDate: todayISO(defaultDueDays(initialType, SCENARIOS[initialScenario])),
-    }));
-    applyScenario(initialScenario || "blank", initialType, defaultStamp);
+    try {
+      localStorage.removeItem(draftStorageKey());
+      localStorage.removeItem(draftStorageKey() + ":previous");
+    } catch {}
+    setPreviousDraft(null);
+    const stamp = initialStamp || (initialType === "receipt" ? "paid" : "");
+    loadSnap(scenarioDraft(initialScenario, initialType, initialStyle, initialAccent, localeCurrency(locale), stamp),
+      { source: initialScenario === "blank" ? "blank" : "template", existing: false });
     flash("Reset to template defaults");
   }
 
@@ -421,6 +438,8 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
 
   // ---- type ----
   function changeType(key, opts = {}) {
+    if (key === type) return;
+    markTouched("type");
     setTypeState(key);
     const t = TYPES[key];
     setF((p) => {
@@ -430,8 +449,8 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     });
     if (!opts.keepStamp) {
       if (key === "receipt") {
+        // A document switch cannot record a payment on the customer’s behalf.
         setStamp((prev) => prev || "paid");
-        if (totals.total > 0 && Number(adj.paid) === 0) setAdj((p) => ({ ...p, paid: totals.total }));
       } else if (!user && stamp === "paid") {
         setStamp("");
       }
@@ -440,8 +459,8 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   function convertNext() {
     if (!ty.next) { alert("A receipt is the final document."); return; }
     const tgt = ty.next;
-    if (tgt === "receipt") { setAdj((p) => ({ ...p, paid: totals.total })); setField("dueDate", todayISO()); setStamp("paid"); }
-    idRef.current = "inv_" + Date.now();
+    if (tgt === "receipt") { setF((p) => ({ ...p, dueDate: todayISO() })); setStamp("paid"); }
+    startDuplicate();
     changeType(tgt, { keepStamp: tgt === "receipt", keepDates: tgt === "receipt" });
     alert("Converted to " + TYPES[tgt].word + ". The same details carried over.");
   }
@@ -450,10 +469,13 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   const addItem = () => { markTouched("add:" + items.length); setItems((p) => [...p, blankItem()]); };
   const addSection = () => { markTouched("sec:" + items.length); setItems((p) => [...p, sectionRow(), blankItem()]); };
   const addTimeRow = () => { markTouched("time:" + items.length); setItems((p) => [...p, timeItem(todayISO())]); };
-  const delItem = (i) => { markTouched("del:" + i); setItems((p) => p.filter((_, idx) => idx !== i)); };
+  const delItem = (i) => { if (items[i].desc || items[i].detail || items[i].rate || items[i].section) recordEdit(); markTouched("del:" + i); setItems((p) => p.filter((_, idx) => idx !== i)); };
   const updItem = (i, k, v) => {
+    const value = k === "qty" || k === "rate" ? parseFloat(v || 0) : v;
+    if (items[i][k] === value) return;
+    recordEdit();
     markTouched(`item:${i}:${k}`);
-    setItems((p) => p.map((it, idx) => idx === i ? { ...it, [k]: (k === "qty" || k === "rate") ? parseFloat(v || 0) : v } : it));
+    setItems((p) => p.map((it, idx) => idx === i ? { ...it, [k]: value } : it));
   };
   const hasSections = items.some((it) => it.section !== undefined);
   // The date column appears when the document is in timesheet mode or any row
@@ -464,6 +486,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   // summed every row and reported 25 hours on a 24-hour timesheet.
   const totalHours = items.reduce((n, it) => it.section === undefined && it.date ? n + (Number(it.qty) || 0) : n, 0);
   function toggleTimesheet(on) {
+    markTouched("timesheet");
     setF((p) => ({ ...p, timesheet: on }));
     if (on) setItems((p) => p.map((it) => it.section !== undefined || it.date ? it : { ...it, date: "" }));
   }
@@ -473,8 +496,17 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     { label: "Deposit — to schedule the work", due: "", amount: "" },
     { label: "Balance — on completion", due: "", amount: "" },
   ]);
-  const delSchedule = (i) => setSchedule((p) => p.filter((_, idx) => idx !== i));
-  const updSchedule = (i, k, v) => setSchedule((p) => p.map((r, idx) => idx === i ? { ...r, [k]: v } : r));
+  function delSchedule(i) {
+    recordEdit();
+    markTouched("schedule:" + i);
+    setSchedule((p) => p.filter((_, idx) => idx !== i));
+  }
+  const updSchedule = (i, k, v) => {
+    if (schedule[i][k] === v) return;
+    recordEdit();
+    markTouched("schedule:" + i);
+    setSchedule((p) => p.map((r, idx) => idx === i ? { ...r, [k]: v } : r));
+  };
 
   // ---- job photos ----
   async function onPhotos(e) {
@@ -484,9 +516,11 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     const room = MAX_PHOTOS - photos.length;
     if (room <= 0) { alert(`Up to ${MAX_PHOTOS} photos per document.`); return; }
     const picked = files.slice(0, room);
+    const draftId = idRef.current;
     const srcs = await Promise.all(picked.map((file) => readPhotoFile(file).catch(() => null)));
+    if (idRef.current !== draftId) return;
     const next = srcs.filter(Boolean).map((src) => ({ src, cap: "" }));
-    if (next.length) setPhotos((p) => [...p, ...next]);
+    if (next.length) { markTouched("photos"); setPhotos((p) => [...p, ...next]); }
     if (files.length > room) alert(`Only ${room} more photo${room === 1 ? "" : "s"} fit — up to ${MAX_PHOTOS} per document.`);
   }
   const delPhoto = (i) => setPhotos((p) => p.filter((_, idx) => idx !== i));
@@ -499,8 +533,10 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     e.target.value = "";
     if (!file) return;
     // Downscale before storing — a full-res data URL can blow past D1's row size.
+    const draftId = idRef.current;
     readLogoFile(file).then((data) => {
-      if (!data) return;
+      if (!data || idRef.current !== draftId) return;
+      markTouched("logo");
       logoRemovedRef.current = false;
       setLogo(data);
     }).catch(() => {});
@@ -509,6 +545,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   // saved business profile is updated to match on the next save, rather than
   // quietly keeping the old image and re-applying it to the next invoice.
   function removeLogo() {
+    markTouched("logo");
     logoRemovedRef.current = true;
     setLogo(null);
     flash("Logo removed");
@@ -516,7 +553,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
 
   // ---- persistence (mock cloud = localStorage) ----
   function snapshot() {
-    return { id: idRef.current, type, activeScenario, tpl, accent, currency, logo, items, adj, f, stamp, sig, photos, schedule, taxMode,
+    return { id: idRef.current, type, activeScenario, tpl, accent, currency, logo, items, adj, f, stamp: visibleStamp, sig, photos, schedule, taxMode,
       shareUrl, hideBrandFoot, brandPrefVersion: 2,
       invNo: f.invNo, client: f.toName || "(no client)", total: totals.total, date: f.issueDate, savedAt: Date.now() };
   }
@@ -525,12 +562,17 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   useEffect(() => {
     if (!readyForAutosaveRef.current) return;
     if (touchedCount === 0) return;
-    const tmr = setTimeout(() => {
-      try { localStorage.setItem(draftStorageKey(), JSON.stringify(snapshot())); } catch {}
-    }, 380);
-    return () => clearTimeout(tmr);
+    const doc = snapshot();
+    const key = draftStorageKey();
+    const save = () => {
+      if (idRef.current !== doc.id) return;
+      try { localStorage.setItem(key, JSON.stringify(doc)); } catch {}
+    };
+    const tmr = setTimeout(save, 380);
+    window.addEventListener("pagehide", save);
+    return () => { clearTimeout(tmr); window.removeEventListener("pagehide", save); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [touchedCount, type, tpl, accent, currency, logo, items, adj, f, stamp, schedule, hideBrandFoot]);
+  }, [touchedCount, type, tpl, accent, currency, logo, items, adj, f, stamp, schedule, photos, sig, taxMode, hideBrandFoot]);
   // Sync to D1. Maps the local invoice id -> server record id so re-saving
   // UPDATES instead of duplicating. Self-healing: if the mapped record no longer
   // exists (404 — e.g. the table was recreated or we're on another device), it
@@ -565,7 +607,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   }
   function writeLocalHistory(snap) {
     setHistory((p) => {
-      const idx = p.findIndex((x) => x.id === idRef.current);
+      const idx = p.findIndex((x) => x.id === snap.id);
       const next = idx >= 0 ? p.map((x, i) => i === idx ? snap : x) : [snap, ...p];
       try { localStorage.setItem("bc_history", JSON.stringify(next)); } catch {}
       return next;
@@ -648,6 +690,8 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     const c = savedClients.find((x) => rid(x) === id);
     if (!c) return;
     const details = [c.address, c.email].filter(Boolean).join("\n");
+    if ((c.name || "") !== f.toName || details !== f.toDetails) recordEdit();
+    markTouched("client");
     setF((p) => ({ ...p, toName: c.name || "", toDetails: details }));
     flash("Client filled in");
   }
@@ -666,6 +710,8 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   function insertItem(id) {
     const it = savedItems.find((x) => rid(x) === id);
     if (!it) return;
+    markTouched("savedItem");
+    recordEdit();
     const line = { desc: it.name || "", detail: it.description || "", qty: 1, rate: Number(it.rate) || 0, tax: !!it.taxable };
     const empty = (r) => !((r.desc || "").trim()) && !((r.detail || "").trim()) && (!r.rate || Number(r.rate) === 0);
     setItems((prev) => {
@@ -757,39 +803,51 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedProfiles, user]);
 
-  function loadSnap(snap) {
+  function startDuplicate() {
+    idRef.current = newId();
+    draftRef.current = { source: "duplicate", existing: true, edited: false };
+    setShareUrl("");
+    setSig(null);
+  }
+
+  function loadSnap(snap, { source = "saved", exampleId, existing = true } = {}) {
     if (!snap) return;
-    idRef.current = snap.id || idRef.current;
-    if (snap.type) setTypeState(snap.type);
-    if (snap.activeScenario) setActiveScenario(snap.activeScenario);
-    if (snap.tpl) setTpl(snap.tpl);
-    if (snap.accent) setAccent(snap.accent);
-    if (snap.currency) setCurrency(snap.currency);
-    // A restored document defines its own branding: don't let the auto-fill
-    // effect layer a profile on top of it, and treat "saved without a logo" as
-    // a deliberate state rather than a blank waiting to be filled.
-    profileAutoFilledRef.current = true;
-    logoRemovedRef.current = !snap.logo;
+    const id = snap.id || newId();
+    const docType = snap.type || initialType;
+    let edited = false;
+    try { edited = sessionStorage.getItem(editKey(id)) === "1"; } catch {}
+    idRef.current = id;
+    draftRef.current = { source, exampleId, edited, existing };
+    touchedKeysRef.current.clear();
+    setTouchedCount(0);
+    setSampleNotice("");
+    setLoadError("");
+    setOcrImportedBanner(null);
+    setDraftRestored(false);
+    setDraftBannerOff(false);
+    setSavedMsg("");
+    setEmailTo(""); setEmailSubject(""); setEmailMsg("");
+    setTypeState(docType);
+    setActiveScenario(snap.activeScenario || "blank");
+    setTpl(snap.tpl || initialStyle);
+    setAccent(snap.accent || initialAccent);
+    setCurrency(snap.currency || localeCurrency(locale));
+    profileAutoFilledRef.current = existing || source !== "blank";
+    logoRemovedRef.current = existing && !snap.logo;
     setTaxMode(taxModeOf(snap));
     setLogo(snap.logo || null); setStamp(snap.stamp || ""); setSig(snap.sig || null);
-    if (snap.shareUrl !== undefined) setShareUrl(snap.shareUrl || "");
-    if (snap.brandPrefVersion === 2 && snap.hideBrandFoot !== undefined) {
-      setHideBrandFoot(!!snap.hideBrandFoot);
-    } else if (snap.hideBrandFoot === true) {
-      setHideBrandFoot(true);
-    } else {
-      setHideBrandFoot(true);
-    }
-    setPhotos(Array.isArray(snap.photos) ? snap.photos.map((p) => ({ ...p })) : []);
-    setSchedule(Array.isArray(snap.schedule) ? snap.schedule.map((r) => ({ ...r })) : []);
-    if (Array.isArray(snap.items) && snap.items.length) setItems(snap.items.map((i) => ({ ...i })));
-    if (snap.adj) setAdj((p) => ({ ...p, ...snap.adj }));
-    if (snap.f) setF((p) => ({ ...p, ...snap.f }));
+    setShareUrl(snap.shareUrl || "");
+    setHideBrandFoot(snap.brandPrefVersion !== 2 || snap.hideBrandFoot !== false);
+    setPhotos(snap.photos || []);
+    setSchedule(snap.schedule || []);
+    setItems(Array.isArray(snap.items) ? snap.items.map((i) => ({ ...i })) : [blankItem()]);
+    setAdj({ ...EMPTY_ADJUSTMENTS, ...snap.adj });
+    setF({ ...EMPTY_FIELDS, invNo: TYPES[docType].prefix + "-0001", ...snap.f });
   }
   function openInvoice(id) { const x = history.find((i) => i.id === id); if (x) { loadSnap(x); setDrawerOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); } }
   function duplicateInvoice(id) {
     const x = history.find((i) => i.id === id); if (!x) return;
-    loadSnap(x); idRef.current = "inv_" + Date.now(); setTaxMode("net");
+    loadSnap(x); startDuplicate(); setTaxMode("net");
     setF((p) => ({ ...p, invNo: nextInvNo(x.invNo), issueDate: todayISO(), dueDate: todayISO(14) }));
     setAdj((p) => ({ ...p, paid: 0 })); setPhotos([]); setDrawerOpen(false); window.scrollTo({ top: 0, behavior: "smooth" });
     alert("New draft created from " + x.invNo + ". Business + client details carried over.");
@@ -1131,6 +1189,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
       if (!(r.headers.get("content-type") || "").includes("application/pdf")) return { ok: false, counted: false };
       const blob = await r.blob();
       if (!blob || blob.size < 1000) return { ok: false, counted: false };   // a valid invoice PDF is never this small
+      if (await blob.slice(0, 5).text() !== "%PDF-") return { ok: false, counted: false };
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url; a.download = fileBase() + ".pdf";
@@ -1142,6 +1201,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   async function doExport() {
     if (exportBusy) return;
     if (!gateExport()) return;
+    const evidence = { ...eventSource(), edited_before_export: draftRef.current.edited };
     setExportBusy(true);
     // Server first: it prints with the browser's own engine, so the output is
     // vector text at the right size in the right place. The client renderer
@@ -1158,7 +1218,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
         }
         if (s.ok) {
           if (user) doSaveInvoice();
-          syncUsage(); trackExport("pdf");
+          syncUsage(); trackExport("pdf", evidence);
           if (shouldShowReviewNudge()) setThanksOpen(true);
           else flash(E.thanksTitle(ty.word.toLowerCase()));
           return;
@@ -1169,7 +1229,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
         await window.html2pdf().set(pdfOptions(fileBase() + ".pdf")).from(sheetRef.current).save();
         if (user) doSaveInvoice(); // exports show up in the dashboard + activity
         if (serverCounted) syncUsage(); else bumpUsage();
-        trackExport("pdf");
+        trackExport("pdf", evidence);
         if (shouldShowReviewNudge()) setThanksOpen(true);
         else flash(E.thanksTitle(ty.word.toLowerCase()));
       } catch (err) {
@@ -1179,7 +1239,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
         const msg = unstyled
           ? "Your PDF couldn't be generated correctly, so it wasn't downloaded — sending it would have produced a broken invoice. Please check your connection and try again."
           : "Your PDF couldn't be generated, so it wasn't downloaded. Please try again.";
-        if (confirm(msg + "\n\n(" + String(code).slice(0, 80) + ")\n\nOpen the print dialog instead? You can save as PDF from there.")) window.print();
+        if (confirm(msg + "\n\n(" + String(code).slice(0, 80) + ")\n\nOpen the print dialog instead? You can save as PDF from there.")) doPrint();
       } finally {
         document.body.classList.remove("exporting");
       }
@@ -1274,7 +1334,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
       document.body.classList.remove("exporting");
       const base64 = (dataUri.split(",")[1]) || "";
       const r = await fetch("/api/send-invoice", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ to: emailTo.trim(), subject: emailSubject, message: emailMsg, filename: fileBase() + ".pdf", pdfBase64: base64 }) });
-      if (r.ok) { doSaveInvoice(); bumpUsage(); trackExport("email"); setEmailOpen(false); flash(E.emailSubmitted); }
+      if (r.ok) { doSaveInvoice(); trackExport("email", eventSource()); setEmailOpen(false); flash(E.emailSubmitted); }
       else if (r.status === 401) { setEmailOpen(false); openAuth(E.myInvAuth); }
       else if (r.status === 429) {
         const d = await r.json().catch(() => ({}));
@@ -1312,7 +1372,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
 
   const remDisplay = remaining();
   const sheetStyle = { ["--accent"]: accent };
-  const canShowStamp = Boolean(stamp && (user || (type === "receipt" && stamp === "paid")));
+  const canShowStamp = Boolean(visibleStamp && (user || (type === "receipt" && visibleStamp === "paid")));
   const showAutosaveBanner = Boolean(
     !user && !draftBannerOff && (
       draftRestored ||
@@ -1327,6 +1387,12 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
         <div className="tool-grid">
           {/* EDITOR (WYSIWYG) */}
           <div className="editor-pane">
+            {(loadError || sampleNotice || previousDraft) && (
+              <div className="autosave-bar print-hide" role={loadError ? "alert" : "status"}>
+                <span className="ab-msg">{loadError || sampleNotice || "Previous draft available on this device."}</span>
+                {previousDraft && <button className="ab-reset" type="button" onClick={restorePrevious}>Restore previous draft</button>}
+              </div>
+            )}
             {ocrImportedBanner ? (
               <div className="autosave-bar print-hide" role="status">
                 <div className="ab-msg">
@@ -1449,7 +1515,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
                       <input className="se svc-freq print-hide" value={f.svcFreq} onChange={(e) => setField("svcFreq", e.target.value)} placeholder={E.freqPh} />
                       {f.svcFreq ? <span className="se-print print-only">{f.svcFreq}</span> : null}
                     </span>
-                    <button type="button" className="del-row svc-x print-hide" title={E.remove} onClick={() => setF((p) => ({ ...p, svcFrom: "", svcTo: "", svcFreq: "", svcScope: "" }))}>×</button>
+                    <button type="button" className="del-row svc-x print-hide" title={E.remove} onClick={() => { markTouched("service"); setF((p) => ({ ...p, svcFrom: "", svcTo: "", svcFreq: "", svcScope: "" })); }}>×</button>
                   </div>
                   <div className={"hide-empty-print" + (f.svcScope ? "" : " is-empty")}>
                     <textarea className="se dets print-hide" rows={1} value={f.svcScope} onChange={(e) => setField("svcScope", e.target.value)} placeholder={E.scopePh} />
@@ -1489,8 +1555,8 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
                         </td>
                       ) : null}
                       <td>
-                        <textarea className="se print-hide" rows={1} value={it.desc} onChange={(e) => updItem(i, "desc", e.target.value)} placeholder={E.itemPh} />
-                        <textarea className="se it-detail print-hide" rows={1} value={it.detail} onChange={(e) => updItem(i, "detail", e.target.value)} placeholder={E.detailPh} />
+                        <textarea className="se print-hide" aria-label={`${L("doc.description")} ${i + 1}`} rows={1} value={it.desc} onChange={(e) => updItem(i, "desc", e.target.value)} placeholder={E.itemPh} />
+                        <textarea className="se it-detail print-hide" aria-label={`${E.detailPh} ${i + 1}`} rows={1} value={it.detail} onChange={(e) => updItem(i, "detail", e.target.value)} placeholder={E.detailPh} />
                         <div className="se se-print print-only">{it.desc}</div>
                         {it.detail ? <div className="se it-detail se-print print-only">{it.detail}</div> : null}
                       </td>
@@ -1519,18 +1585,8 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
                     {totals.discAmt ? <tr><td>{L("doc.discount")}{adj.discType === "pct" ? ` (${adj.discVal}%)` : ""}</td><td className="num">−{fmt(totals.discAmt)}</td></tr> : null}
                     {Number(adj.taxRate) ? <tr><td>{TAXL} ({adj.taxRate}%)</td><td className="num">{fmt(totals.taxAmt)}</td></tr> : null}
                     {totals.ship ? <tr><td>{E.shippingFees}</td><td className="num">{fmt(totals.ship)}</td></tr> : null}
-                    <tr className="grand"><td>{ty.total}</td><td className="num">{fmt(totals.total)}</td></tr>
-                    {type !== "receipt" && totals.depositAmt > 0 ? (
-                      <tr className="due dep"><td>{L("doc.depositDue")}{adj.depositType === "pct" ? ` (${adj.depositVal}%)` : ""}</td><td className="num">{fmt(totals.depositAmt)}</td></tr>
-                    ) : null}
-                    {type === "invoice" && Number(adj.paid) ? (<>
-                      <tr><td>{L("doc.amountPaid")}</td><td className="num">−{fmt(roundMoney(adj.paid, dec))}</td></tr>
-                      <tr className="due"><td>{L("doc.balanceDue")}</td><td className="num">{fmt(totals.due)}</td></tr>
-                    </>) : null}
-                    {type === "receipt" ? (<>
-                      <tr><td>{L("doc.amountPaid")}</td><td className="num">−{fmt(roundMoney(adj.paid, dec))}</td></tr>
-                      <tr className="due"><td>{Math.abs(totals.due) < 0.005 ? L("doc.paidInFull") : L("doc.balanceDue")}</td><td className="num">{fmt(totals.due)}</td></tr>
-                    </>) : null}
+                    <tr className="grand"><td>{ty.total} ({currency})</td><td className="num">{fmt(totals.total)}</td></tr>
+                    <PaymentRows type={type} locale={locale} currency={currency} totals={totals} adj={adj} scenario={activeScenario} method={f.payMethod} />
                   </tbody>
                 </table>
                 {/* Only surfaced when the legacy arithmetic actually changes the
@@ -1606,15 +1662,15 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
                         </tr>
                       ))}
                     </tbody></table>
-                    <button className="add-row print-hide" onClick={addSchedule}>{E.addMilestone}</button>
+                    <button className="add-row print-hide" onClick={() => { markTouched("schedule"); addSchedule(); }}>{E.addMilestone}</button>
                   </div>
                 )}
 
                 <div className="foot-adders print-hide">
                   {!(f.svcFrom || f.svcTo || f.svcFreq || f.svcScope) && (
-                    <button className="add-row" onClick={() => setF((p) => ({ ...p, svcFrom: todayISO(-30), svcTo: todayISO(), svcFreq: "Weekly" }))}>{E.addSvcPeriod}</button>
+                    <button className="add-row" onClick={() => { markTouched("service"); setF((p) => ({ ...p, svcFrom: todayISO(-30), svcTo: todayISO(), svcFreq: "Weekly" })); }}>{E.addSvcPeriod}</button>
                   )}
-                  {schedule.length === 0 && <button className="add-row" onClick={addSchedule}>{E.addPaySched}</button>}
+                  {schedule.length === 0 && <button className="add-row" onClick={() => { markTouched("schedule"); addSchedule(); }}>{E.addPaySched}</button>}
                   {photos.length < MAX_PHOTOS && (
                     <label className="add-row add-photos">
                       {photos.length ? E.addMorePhotos : E.addJobPhotos}
@@ -1624,7 +1680,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
                 </div>
 
                 <span className="tag">{L("doc.payment")}</span>
-                <textarea className="se" rows={1} value={f.payNote} onChange={(e) => setField("payNote", e.target.value)} placeholder={E.payNotePh} />
+                <textarea className="se" rows={1} value={f.payNote} onChange={(e) => setField("payNote", e.target.value)} placeholder={type === "receipt" && locale === "en" ? "Payment reference (optional)" : E.payNotePh} />
                 <span className="tag" style={{ marginTop: 10 }}>{L("doc.notes")}</span>
                 <textarea className="se" rows={2} value={f.notes} onChange={(e) => setField("notes", e.target.value)} placeholder={E.notesPh} />
 
@@ -1730,7 +1786,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
 
             {user && (
               <div className="sp-group"><div className="sp-h">{E.savedGroupTitle}</div>
-                <select value="" onChange={(e) => { insertProfile(e.target.value); e.target.value = ""; }}>
+                <select value="" onChange={(e) => { markTouched("profile"); insertProfile(e.target.value); e.target.value = ""; }}>
                   <option value="">{savedProfiles.length ? E.insertProfile : E.noProfileYet}</option>
                   {savedProfiles.map((pr) => <option key={rid(pr)} value={rid(pr)}>{pr.name || "(unnamed)"}</option>)}
                 </select>
@@ -1766,7 +1822,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
             </div>
 
             <div className="sp-group"><div className="sp-h">{E.tplStyleLabel}</div>
-              <select value={tpl} onChange={(e) => setTpl(e.target.value)}>
+              <select value={tpl} aria-label={E.tplStyleLabel} onChange={(e) => { markTouched("style"); setTpl(e.target.value); }}>
                 {STYLES.map((st) => (<option key={st} value={st}>{E.styles[st] || (st[0].toUpperCase() + st.slice(1))}</option>))}
               </select>
             </div>
@@ -1775,12 +1831,12 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
             <div className="sp-group">
               <div className="sp-h">{E.stampLabel}</div>
               <div className="tpl-select" style={{ flexWrap: "wrap", gap: 6 }}>
-                <button className={"tpl-btn" + (stamp === "" ? " active" : "")} onClick={() => setStamp("")}>{E.none}</button>
+                <button className={"tpl-btn" + (visibleStamp === "" ? " active" : "")} onClick={() => { markTouched("stamp"); setStamp(""); }}>{E.none}</button>
                 {STAMP_KEYS.map((k) => (
-                  <button key={k} className={"tpl-btn" + (stamp === k ? " active" : "")}
+                  <button key={k} className={"tpl-btn" + (visibleStamp === k ? " active" : "")} disabled={!paymentStamp(k, payment)}
                     onClick={() => {
                       if (!user && !(type === "receipt" && k === "paid")) { openAuth(E.stampAuth); return; }
-                      setStamp(k);
+                      markTouched("stamp"); setStamp(k);
                     }}>{stampLabel(locale, k)}</button>
                 ))}
               </div>
@@ -1789,19 +1845,19 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
             <div className="sp-group"><div className="sp-h">{E.accentLabel}</div>
               <div className="swatches">
                 {ACCENTS.map((c) => (
-                  <div key={c} className={"sw" + (accent === c ? " active" : "")} style={{ background: c }} onClick={() => setAccent(c)} />
+                  <button type="button" key={c} aria-label={E.accentLabel + " " + c} aria-pressed={accent === c} className={"sw" + (accent === c ? " active" : "")} style={{ background: c }} onClick={() => { markTouched("accent"); setAccent(c); }} />
                 ))}
               </div>
             </div>
 
             <div className="sp-group" data-nosnippet=""><div className="sp-h">{E.currencyLabel}</div>
-              <select aria-label={E.currencyLabel} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              <select aria-label={E.currencyLabel} value={currency} onChange={(e) => { if (currency !== e.target.value) recordEdit(); markTouched("currency"); setCurrency(e.target.value); }}>
                 {Object.keys(CURRENCIES).map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
 
             <div className="sp-group"><div className="sp-h">{E.taxAdjLabel} <span style={{ textTransform: "none", letterSpacing: 0, color: "var(--faint)" }}>{E.optionalTag}</span></div>
-              <div className="sp-row"><label>{E.taxPct}</label><input className="sp-input" aria-label={E.taxPct} type="number" min="0" step="0.01" value={adj.taxRate} onChange={(e) => setAdj((p) => ({ ...p, taxRate: e.target.value }))} /></div>
+              <div className="sp-row"><label>{E.taxPct}</label><input className="sp-input" aria-label={E.taxPct} type="number" min="0" step="0.01" value={adj.taxRate} onChange={(e) => setAdjustment("taxRate", e.target.value)} /></div>
               {taxPresets.length > 0 && (
                 <div className="sp-tax-presets" data-nosnippet="">
                   <span className="sp-tax-lbl">{TAXL}</span>
@@ -1813,7 +1869,7 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
                         type="button"
                         className={"chip chip-sm" + (active ? " active" : "")}
                         aria-pressed={active}
-                        onClick={() => setAdj((p) => ({ ...p, taxRate: active ? 0 : rate }))}
+                        onClick={() => setAdjustment("taxRate", active ? 0 : rate)}
                       >
                         {rate}%
                       </button>
@@ -1822,23 +1878,32 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
                 </div>
               )}
               <div className="sp-row"><label>{E.discount}</label>
-                <input className="sp-input" aria-label={E.discount} type="number" min="0" step="0.01" value={adj.discVal} onChange={(e) => setAdj((p) => ({ ...p, discVal: e.target.value }))} />
-                <select style={{ width: 78 }} value={adj.discType} onChange={(e) => setAdj((p) => ({ ...p, discType: e.target.value }))}><option value="pct">%</option><option value="flat">{E.flat}</option></select>
+                <input className="sp-input" aria-label={E.discount} type="number" min="0" step="0.01" value={adj.discVal} onChange={(e) => setAdjustment("discVal", e.target.value)} />
+                <select style={{ width: 78 }} aria-label={E.discount + " (%)"} value={adj.discType} onChange={(e) => setAdjustment("discType", e.target.value)}><option value="pct">%</option><option value="flat">{E.flat}</option></select>
               </div>
-              <div className="sp-row"><label>{E.shipping}</label><input className="sp-input" aria-label={E.shipping} type="number" min="0" step="0.01" value={adj.shipping} onChange={(e) => setAdj((p) => ({ ...p, shipping: e.target.value }))} /></div>
-              <div className="sp-row"><label>{E.deposit}</label>
-                <input className="sp-input" aria-label={E.deposit} type="number" min="0" step="0.01" value={adj.depositVal} onChange={(e) => setAdj((p) => ({ ...p, depositVal: e.target.value }))} />
-                <select style={{ width: 78 }} value={adj.depositType} onChange={(e) => setAdj((p) => ({ ...p, depositType: e.target.value }))}><option value="pct">%</option><option value="flat">{E.flat}</option></select>
-              </div>
-              <div className="sp-row"><label>{E.paid}</label><input className="sp-input" aria-label={E.paid} type="number" min="0" step="0.01" value={adj.paid} onChange={(e) => setAdj((p) => ({ ...p, paid: e.target.value }))} /></div>
+              <div className="sp-row"><label>{E.shipping}</label><input className="sp-input" aria-label={E.shipping} type="number" min="0" step="0.01" value={adj.shipping} onChange={(e) => setAdjustment("shipping", e.target.value)} /></div>
+              {type !== "receipt" && <div className="sp-row"><label>{E.deposit}</label>
+                <input className="sp-input" aria-label={E.deposit} type="number" min="0" step="0.01" value={adj.depositVal} onChange={(e) => setAdjustment("depositVal", e.target.value)} />
+                <select style={{ width: 78 }} aria-label={E.deposit + " (%)"} value={adj.depositType} onChange={(e) => setAdjustment("depositType", e.target.value)}><option value="pct">%</option><option value="flat">{E.flat}</option></select>
+              </div>}
+              <div className="sp-row"><label>{E.paid}</label><input className="sp-input" aria-label={E.paid} type="number" min="0" step="0.01" value={adj.paid} onChange={(e) => setAdjustment("paid", e.target.value)} /></div>
+              {payment.overpaid && <p className="payment-warning" role="alert">{locale === "zh-Hans" ? "实收金额超过合计，请核对。" : "Amount received exceeds the total. Check the payment and line items."}</p>}
               <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12, color: "var(--muted)", cursor: "pointer" }}>
-                <input type="checkbox" checked={!hideBrandFoot} onChange={(e) => setHideBrandFoot(!e.target.checked)} />
+                <input type="checkbox" checked={!hideBrandFoot} onChange={(e) => { markTouched("brand"); setHideBrandFoot(!e.target.checked); }} />
                 <span>{E.addBrandFoot}</span>
               </label>
             </div>
           </aside>
         </div>
       </div>
+
+      <dialog ref={replaceDialog} className="replace-example print-hide" aria-labelledby="replace-example-title" onCancel={() => setPendingExample(null)}>
+        <h2 id="replace-example-title">{locale === "zh-Hans" ? "用示例替换当前草稿？" : "Replace your current draft with this example?"}</h2>
+        <div>
+          <button type="button" className="btn btn-line" onClick={() => { replaceDialog.current.close(); setPendingExample(null); }}>{locale === "zh-Hans" ? "保留草稿" : "Keep my draft"}</button>
+          <button type="button" className="btn btn-solid" onClick={() => acceptExample(pendingExample)}>{locale === "zh-Hans" ? "使用示例" : "Use example"}</button>
+        </div>
+      </dialog>
 
       {/* AUTH / EMAIL / THANKS / HISTORY MODALS (mounted only when open) */}
       {(authOpen || drawerOpen || emailOpen || thanksOpen) ? (

@@ -1,5 +1,6 @@
 // Magic-link — step 2: verify the token and sign the user in.
 // Reads the token from KV first so login works when D1 is over quota.
+import { signupQuery } from "@/lib/server/signupSource";
 import { getEnv, upsertUser, createSession, sessionCookie, consumeMagicToken } from "@/lib/server/auth";
 
 // Ignore HEAD preflight requests from email security scanners so they don't consume the one-time token.
@@ -30,6 +31,6 @@ export async function GET(request) {
   const sid = await createSession(env, user);
   return new Response(null, {
     status: 302,
-    headers: { Location: `${origin}/invoicemanager${user.isNew ? "?signup=magic_link" : ""}`, "set-cookie": sessionCookie(sid) },
+    headers: { Location: `${origin}/invoicemanager${user.isNew ? signupQuery("magic_link", url.searchParams.get("entry")) : ""}`, "set-cookie": sessionCookie(sid) },
   });
 }

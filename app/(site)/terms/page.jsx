@@ -13,7 +13,7 @@ export const metadata = {
 // which the read-only static-assets cache can't persist — see open-next.config.)
 export const dynamic = "force-static";
 
-const UPDATED = "November 14, 2026";
+const UPDATED = "December 19, 2026";
 
 export default function Terms() {
   return (
@@ -30,7 +30,7 @@ export default function Terms() {
           </div>
 
           <h2 id="service">1. The Service</h2>
-          <p>BillCrafter lets you create invoices, estimates, quotes, and receipts; export them as PDF; email a PDF to your clients; and extract billing fields from PDFs or receipt photos with AI OCR. The Service is free — there are no paid plans. <strong>Visitors without an account can export {QUOTA_POLICY.pdfGuestDaily} PDF per day and run {QUOTA_POLICY.ocrGuestDaily} AI OCR scans per day</strong> (counted by IP address) and cannot add status stamps; <strong>registered accounts can create and export PDFs without limit</strong>, run up to <strong>{QUOTA_POLICY.ocrMemberDaily} AI OCR scans per day</strong>, and use every billing feature (subject to anti-abuse safeguards such as up to {QUOTA_POLICY.emailDailyLimit} outbound invoice emails per day). We may apply reasonable technical limits to prevent abuse, and we may change features over time.</p>
+          <p>BillCrafter lets you create invoices, estimates, quotes and receipts. You can export a PDF, email it to your clients or extract billing fields from PDFs and receipt photos with AI OCR. The Service is free. <strong>Visitors without an account can export {QUOTA_POLICY.pdfGuestDaily} PDF per day and run {QUOTA_POLICY.ocrGuestDaily} AI OCR scans per day</strong> (counted by IP address) and can use the PAID stamp on a fully paid receipt. <strong>Registered accounts can create and export PDFs without limit</strong>, run up to <strong>{QUOTA_POLICY.ocrMemberDaily} AI OCR scans per day</strong>, and use every billing feature (subject to anti-abuse safeguards such as up to {QUOTA_POLICY.emailDailyLimit} outbound invoice emails per day). We may apply reasonable technical limits to prevent abuse, and we may change features over time.</p>
 
           <h2 id="accounts">2. Accounts</h2>
           <ul>
@@ -61,8 +61,9 @@ export default function Terms() {
           <h2 id="plans">6. Price &amp; limits</h2>
           <ul>
             <li><strong>Free.</strong> BillCrafter is provided at no charge. We do not sell subscriptions and never ask for payment details.</li>
-            <li><strong>Without an account.</strong> {QUOTA_POLICY.pdfGuestDaily} PDF export per day and {QUOTA_POLICY.ocrGuestDaily} AI OCR scans per day (up to {QUOTA_POLICY.ocrGuestBatchMax} files per batch) per IP address; status stamps (PAID, UNPAID and similar) require an account.</li>
+            <li><strong>Without an account.</strong> {QUOTA_POLICY.pdfGuestDaily} PDF export per day and {QUOTA_POLICY.ocrGuestDaily} AI OCR scans per day (up to {QUOTA_POLICY.ocrGuestBatchMax} files per batch) per IP address. The PAID stamp is available on fully paid receipts. Other status stamps require an account.</li>
             <li><strong>With a free account.</strong> Unlimited PDF exports, share links, recurring invoices, status stamps, e-signature, emailed invoices (up to {QUOTA_POLICY.emailDailyLimit} outbound emails per day to prevent spam/abuse), and {QUOTA_POLICY.ocrMemberDaily} AI OCR scans per day (up to {QUOTA_POLICY.ocrMemberBatchMax} files per batch).</li>
+            <li>Daily allowances reset at 00:00 UTC.</li>
             <li><strong>Changes.</strong> If we ever introduce paid features, we will give prior notice and will not charge you without your explicit agreement.</li>
           </ul>
 

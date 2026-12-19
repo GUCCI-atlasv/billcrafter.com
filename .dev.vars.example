@@ -2,8 +2,9 @@
 # Note: email sending uses the Cloudflare Email Service [[send_email]] binding ("EMAIL") in wrangler.toml.
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-# Receipt & Invoice OCR (Google Cloud Vertex AI Service Account JSON or API Key fallback)
+# Receipt & Invoice OCR (Vertex AI service account, or API key with project ID)
 GCP_SERVICE_ACCOUNT_JSON=
 GOOGLE_CLOUD_API_KEY=
+GCP_PROJECT_ID=
 GCP_LOCATION=us-central1
 GEMINI_MODEL=gemini-2.5-flash

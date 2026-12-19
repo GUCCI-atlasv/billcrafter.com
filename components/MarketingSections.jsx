@@ -75,7 +75,13 @@ export default function MarketingSections({ intro, variant = "full", locale = DE
         <div className="wrap">
           <div className="eyebrow">{M.tpl.eyebrow}</div>
           <h2>{M.tpl.h2}</h2>
-          <p className="lead">{M.tpl.lead}</p>
+          {locale === DEFAULT_LOCALE ? (
+            <p className="lead">
+              Send a <Link href="/quote-generator" className="underline">quote</Link> or{" "}
+              <Link href="/estimate-generator" className="underline">estimate</Link> before work begins.{" "}
+              Have a bill to scan? <Link href="/invoice-ocr-scanner" className="underline">Extract its line items</Link>.
+            </p>
+          ) : <p className="lead">{M.tpl.lead}</p>}
           <div className="tpl-grid">
             {TEMPLATES.map(([mark, nm, href]) => (
               <Link key={href} className="tpl-card" href={href}>

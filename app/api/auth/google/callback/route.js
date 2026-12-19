@@ -1,4 +1,5 @@
 // Google OAuth — step 2: exchange the code, sign the user (or authorized admin) in.
+import { signupQuery } from "@/lib/server/signupSource";
 import { getEnv, upsertUser, createSession, sessionCookie, readCookieValue } from "@/lib/server/auth";
 import { createAdminSession, adminCookie } from "@/lib/server/admin";
 
@@ -18,7 +19,8 @@ export async function GET(request) {
   const env = await getEnv();
   const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   const baseUrl = (!isLocal && env?.APP_URL) ? env.APP_URL.replace(/\/+$/, "") : url.origin;
-  const flow = readCookieValue(request, "g_flow") === "admin" ? "admin" : "user";
+  const entry = readCookieValue(request, "g_flow");
+  const flow = entry === "admin" ? "admin" : "user";
 
   const fail = (code) => {
     const headers = new Headers({
@@ -89,7 +91,7 @@ export async function GET(request) {
     return fail("backend");
   }
   const sid = await createSession(env, user);
-  const headers = new Headers({ Location: `${baseUrl}/invoicemanager${user.isNew ? "?signup=google" : ""}` });
+  const headers = new Headers({ Location: `${baseUrl}/invoicemanager${user.isNew ? signupQuery("google", entry) : ""}` });
   headers.append("set-cookie", sessionCookie(sid));
   headers.append("set-cookie", clearState);
   headers.append("set-cookie", clearFlow);

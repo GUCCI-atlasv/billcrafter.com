@@ -4,7 +4,8 @@ import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
 import InvoiceEditor from "@/components/InvoiceEditor";
 import TemplateDetail from "@/components/TemplateDetail";
-import { TEMPLATES, getTemplate } from "@/lib/templates";
+import TemplateExampleButton from "@/components/TemplateExampleButton";
+import { TEMPLATES, getTemplate, templateImage } from "@/lib/templates";
 
 export function generateStaticParams() {
   return TEMPLATES.map((t) => ({ slug: t.slug }));
@@ -34,11 +35,11 @@ export async function generateMetadata({ params }) {
     alternates: { canonical: `/templates/${t.slug}` },
     openGraph: {
       title: metaTitle, description: t.blurb, type: "article",
-      images: [{ url: `/og/templates/${t.slug}.png`, width: 1200, height: 630, alt: metaTitle }],
+      images: [{ url: templateImage(t), width: 1200, height: 630, alt: metaTitle }],
     },
     twitter: {
       card: "summary_large_image", title: metaTitle, description: t.blurb,
-      images: [`/og/templates/${t.slug}.png`],
+      images: [templateImage(t)],
     },
   };
 }
@@ -55,10 +56,18 @@ export default async function TemplatePage({ params }) {
           <div className="wrap">
             <div className="hero-head">
               <div style={{ marginBottom: 8 }}><Link className="link-text" href="/templates">← All templates</Link></div>
-              <h1>{t.name} template</h1>
-              <p className="sub">{t.blurb} Edit it below — what you see is what downloads. No signup to download.</p>
+              <h1>{t.slug === "photography-elegant" ? "Photography invoice – Elegant" : `${t.name} template`}</h1>
+              <p className="sub">{t.blurb}{!t.exampleId && " Edit it below and download your first PDF without an account."}</p>
+              {t.exampleId && (
+                <div className="hero-cta">
+                  <TemplateExampleButton t={t} />
+                  {t.scenario === "photography" && <Link href="/photography-invoice-template" className="link-text underline">How to invoice a photo shoot</Link>}
+                </div>
+              )}
             </div>
-            <InvoiceEditor initialType={t.docType} initialScenario={t.scenario} initialStyle={t.style} initialAccent={t.accent} />
+            <div id="editor" className="editor-anchor">
+              <InvoiceEditor initialType={t.docType} initialScenario={t.scenario} initialStyle={t.style} initialAccent={t.accent} />
+            </div>
           </div>
         </section>
         <TemplateDetail t={t} />

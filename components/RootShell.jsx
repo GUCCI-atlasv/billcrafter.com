@@ -4,7 +4,7 @@ import GoogleAnalytics from "@/components/GoogleAnalytics";
 import AdSenseScript from "@/components/AdSenseScript";
 import { Montserrat } from "next/font/google";
 import JsonLd from "@/components/JsonLd";
-import { SITE_PUBLISHED, SITE_UPDATED } from "@/lib/site";
+import { SITE_PUBLISHED, DOCUMENTS_UPDATED } from "@/lib/site";
 
 export const SITE_SCHEMA = {
   "@context": "https://schema.org",
@@ -59,7 +59,7 @@ export const SITE_SCHEMA = {
       author: { "@id": "https://billcrafter.com/#organization" },
       publisher: { "@id": "https://billcrafter.com/#organization" },
       datePublished: SITE_PUBLISHED,
-      dateModified: SITE_UPDATED,
+      dateModified: DOCUMENTS_UPDATED,
     },
   ],
 };

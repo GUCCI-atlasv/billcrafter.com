@@ -5,37 +5,132 @@ import AdSlot from "@/components/AdSlot";
 import { AD_SLOTS } from "@/lib/ads";
 import Link from "next/link";
 import { VERTICALS } from "@/lib/seo";
+import { SCENARIOS, money, roundMoney } from "@/lib/invoice";
 import { Byline, Sources } from "./ContentMeta";
+import JsonLd, { howToSchema } from "./JsonLd";
+import { TemplateCaption } from "./TemplatePreview";
+import TemplateExampleButton from "./TemplateExampleButton";
 import VerticalExamples from "./VerticalExamples";
 
 function Check() {
   return (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ width: 15, height: 15, flex: "none", marginTop: 3, color: "var(--brand)" }}><polyline points="20 6 9 17 4 12" /></svg>);
 }
 
+const BILL = { slug: "bill-generator", href: "/bill-generator", mark: "B", name: "Bill generator", desc: "List charges and the amount due" };
+const RECEIPT_TOOLS = [
+  { slug: "templates/c/receipts", href: "/templates/c/receipts", mark: "T", name: "Receipt templates", desc: "Choose a receipt layout" },
+  { slug: "rent-receipt-maker", href: "/rent-receipt-maker", mark: "R", name: "Rent receipt", desc: "Record rent for a specific unit and period" },
+  { slug: "handyman-receipt-template", href: "/handyman-receipt-template", mark: "H", name: "Handyman receipt", desc: "Break out labor and materials" },
+  BILL,
+];
+
 const CORE_WORKFLOW = [
-  { slug: "", href: "/", mark: "I", name: "Invoice generator", desc: "Bill clients & collect payment (PDF)" },
+  { slug: "", href: "/", mark: "I", name: "Invoice generator", desc: "Send a client an invoice" },
+  BILL,
   { slug: "quote-generator", href: "/quote-generator", mark: "Q", name: "Quote generator", desc: "Fixed-price business quotes" },
   { slug: "estimate-generator", href: "/estimate-generator", mark: "E", name: "Estimate generator", desc: "Labor & materials job estimates" },
-  { slug: "receipt-maker", href: "/receipt-maker", mark: "R", name: "Receipt maker", desc: "Instant Paid proof of payment" },
+  { slug: "receipt-maker", href: "/receipt-maker", mark: "R", name: "Receipt maker", desc: "Record a full or partial payment" },
   { slug: "invoice-ocr-scanner", href: "/invoice-ocr-scanner", mark: "AI", name: "Invoice & receipt OCR", desc: "Scan PDF/photo bills to Excel & CSV" },
 ];
 
 const CORE_FALLBACK_BY_SLUG = {
-  "receipt-maker": { slug: "rent-receipt-maker", href: "/rent-receipt-maker", mark: "Rr", name: "Rent receipt maker", desc: "Landlord & tenant rent receipts" },
   "estimate-generator": { slug: "contractor-estimate-generator", href: "/contractor-estimate-generator", mark: "Ce", name: "Contractor estimate", desc: "Construction & handyman estimates" },
   "quote-generator": { slug: "freelance-design-quote-generator", href: "/freelance-design-quote-generator", mark: "Dq", name: "Design & photo quote", desc: "Creative scope & licensing quotes" },
 };
 
+function RelatedTools({ cards, receipt }) {
+  return (
+    <section className="band alt" id="more">
+      <div className="wrap">
+        <div className="eyebrow">Related tools</div>
+        <h2>{receipt ? "More ways to record a payment" : "Choose another document or scan a bill"}</h2>
+        <div className="tpl-grid" style={{ marginTop: 24 }}>
+          {cards.map((c) => (
+            <Link key={c.href} className="tpl-card" href={c.href} aria-label={c.name}>
+              <div className="mono" aria-hidden="true">{c.mark}</div>
+              <div className="nm">{c.name}</div>
+              <div className="ds">{c.desc}</div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ReceiptSteps({ howTo, slug }) {
+  return (
+    <section className="band" id="how" style={{ scrollMarginTop: 120 }}>
+      <JsonLd data={howToSchema({ ...howTo, url: `https://billcrafter.com/${slug}#how` })} />
+      <div className="wrap">
+        <h2>{howTo.name}</h2>
+        <ol className="tpl-grid" style={{ gap: 24 }}>
+          {howTo.steps.map(([name, body], index) => (
+            <li className="step" key={name}>
+              <div className="n" aria-hidden="true">{String(index + 1).padStart(2, "0")}</div>
+              <h3>{name}</h3>
+              <p>{body}</p>
+            </li>
+          ))}
+        </ol>
+        <p className="muted" style={{ fontSize: 14, marginTop: 28 }}>
+          Already have a paper receipt?{" "}
+          <Link href="/receipt-to-csv-converter" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+            Scan it to a spreadsheet
+          </Link>.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function PhotographyExample({ v }) {
+  const template = {
+    scenario: v.scenario, docType: v.type, style: v.style,
+    exampleId: "photography_invoice", cta: "Load photography example",
+  };
+  const { items } = SCENARIOS[v.scenario];
+  return (
+    <section className="band" id="examples" style={{ scrollMarginTop: 120 }}>
+      <div className="wrap">
+        <div className="eyebrow">Photography example · USD</div>
+        <h2>How much is due after a booking deposit?</h2>
+        <div className="vex-grid">
+          <div className="vex-card">
+            <h3>Half-day shoot with print rights</h3>
+            <div className="vex-lines">
+              {items.map((item) => (
+                <div className="vex-line" key={item.desc}>
+                  <span>{item.desc} · {item.qty} × {money(item.rate)}</span>
+                  <strong>{money(roundMoney(item.qty * item.rate))}</strong>
+                </div>
+              ))}
+            </div>
+            <p><TemplateCaption t={template} /></p>
+            <TemplateExampleButton t={template} />
+          </div>
+          <div>
+            <h3>Keep the payment fixed if the order changes</h3>
+            <p className="lead">
+              Here the client has already paid half. Change the retouching quantity to 30 images.
+              That brings the editing fee to $360 and the invoice total to $1,710. The $915 deposit stays the same,
+              leaving $795 to pay.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function VerticalDetail({ v }) {
   if (!v) return null;
-  // Cross-intent workflow links: every vertical landing page links across the
-  // four core document intents (Invoice <-> Quote <-> Estimate <-> Receipt) so
-  // crawlers and users move effortlessly across the full billing funnel.
-  const workflowCards = CORE_WORKFLOW.map((item) =>
-    item.slug === v.slug && CORE_FALLBACK_BY_SLUG[v.slug]
-      ? CORE_FALLBACK_BY_SLUG[v.slug]
-      : item
-  );
+  const isBill = v.slug === "bill-generator";
+  const isReceiptMaker = v.slug === "receipt-maker";
+  const isPhotography = v.slug === "photography-invoice-template";
+  const workflowCards = (isReceiptMaker ? RECEIPT_TOOLS : CORE_WORKFLOW)
+    .map((item) => item.slug === v.slug ? CORE_FALLBACK_BY_SLUG[v.slug] : item)
+    .filter(Boolean);
   const workflowSlugs = new Set(workflowCards.map((c) => c.slug).filter(Boolean));
 
   // Explicit `related` pages first (same trade, other document type), then
@@ -44,7 +139,7 @@ export default function VerticalDetail({ v }) {
   const idx = VERTICALS.findIndex((x) => x.slug === v.slug);
   const pinned = (v.related || [])
     .map((s) => VERTICALS.find((x) => x.slug === s))
-    .filter((x) => x && !workflowSlugs.has(x.slug));
+    .filter((x) => x && x.slug !== v.slug && !workflowSlugs.has(x.slug));
   const sameType = VERTICALS.filter(
     (x) => x.slug !== v.slug && !workflowSlugs.has(x.slug) && x.type === v.type && !pinned.includes(x)
   );
@@ -56,17 +151,21 @@ export default function VerticalDetail({ v }) {
     rotated.push(cand);
   }
   const others = [...pinned, ...sameType, ...rotated].slice(0, 8);
-  const noun = v.type === "invoice" ? "invoice" : v.type;
+  const noun = isBill ? "bill" : v.type;
   const Noun = noun[0].toUpperCase() + noun.slice(1);
 
   // In-page table of contents — helps readers jump and gives Google the anchors
   // it can surface as sitelinks in the search result.
   const toc = [
-    ["anatomy", `Anatomy of a${/^[aeiou]/i.test(noun) ? "n" : ""} ${noun}`],
+    (isBill || isReceiptMaker || isPhotography) && ["examples", isPhotography ? "Sample invoice" : "Examples"],
+    isBill && ["comparison", "Compare documents"],
+    isBill && ["more", "Related tools"],
+    v.howTo && ["how", v.howTo.name],
+    !v.cta && ["anatomy", `Anatomy of a${/^[aeiou]/i.test(noun) ? "n" : ""} ${noun}`],
     v.include?.length ? ["checklist", `What to put on it`] : null,
     v.sections?.length ? ["guide", `${Noun} guide`] : null,
     v.faq?.length ? ["faq", `FAQ`] : null,
-    ["more", "Other generators"],
+    !isBill && ["more", "Related tools"],
   ].filter(Boolean);
 
   return (
@@ -83,8 +182,13 @@ export default function VerticalDetail({ v }) {
       </nav>
 
       <VerticalExamples slug={v.slug} />
+      {isPhotography && <PhotographyExample v={v} />}
+      {isBill && <RelatedTools cards={workflowCards} />}
+      {v.howTo && <ReceiptSteps howTo={v.howTo} slug={v.slug} />}
 
-      <section className="band" id="anatomy">
+      {/* The generic diagram shows website design lines and a full payment.
+          Focused guides use the actual examples and checklist instead. */}
+      {!v.cta && <section className="band" id="anatomy">
         <div className="wrap">
           <div className="eyebrow">Anatomy</div>
           <h2>The parts of a{/^[aeiou]/i.test(noun) ? "n" : ""} {noun}, labelled.</h2>
@@ -92,7 +196,7 @@ export default function VerticalDetail({ v }) {
             A complete {noun} has nine parts. The editor above has a field for every one — here&apos;s where each
             sits on the finished document.
           </p>
-          <Byline />
+          <Byline updated={v.updated} />
           <img
             className="anatomy-img"
             src={`/anatomy/${v.type}.png`}
@@ -100,7 +204,7 @@ export default function VerticalDetail({ v }) {
             width="1040" height="720" loading="lazy" decoding="async"
           />
         </div>
-      </section>
+      </section>}
 
       <AdSlot slot={AD_SLOTS.inContent} />
 
@@ -110,9 +214,9 @@ export default function VerticalDetail({ v }) {
             <div className="eyebrow">Checklist</div>
             <h2>What to put on this {noun}.</h2>
             <p className="lead">
-              Miss one of these and the document usually comes back with a question attached. Everything here is
-              a field in the editor above.
+              {v.cta ? v.intro : "Check these details in the editor before you send your document."}
             </p>
+            {v.cta && <Byline updated={v.updated} />}
             <ul className="price-feats" style={{ marginTop: 24, maxWidth: 640, gap: 11 }}>
               {v.include.map((i) => (
                 <li key={i} style={{ fontSize: 14.5 }}><Check />{i}</li>
@@ -156,44 +260,32 @@ export default function VerticalDetail({ v }) {
         </section>
       )}
 
-      <Sources />
+      {v.type !== "receipt" && <Sources />}
 
       <AdSlot slot={AD_SLOTS.bottom} />
 
-      <section className="band" id="more">
-        <div className="wrap">
-          <div className="eyebrow">Complete billing workflow</div>
-          <h2>Switch between quotes, estimates, invoices &amp; receipts.</h2>
-          <p className="lead" style={{ maxWidth: 700 }}>
-            Every BillCrafter generator is 100% free with instant PDF download and no sign-up required. Pick the
-            exact document your client or tenant needs right now:
-          </p>
-          <div className="tpl-grid" style={{ marginTop: 24 }}>
-            {workflowCards.map((c) => (
-              <Link key={c.href} className="tpl-card" href={c.href}>
-                <div className="mono">{c.mark}</div>
-                <div className="nm">{c.name}</div>
-                <div className="ds">{c.desc}</div>
-              </Link>
-            ))}
-          </div>
+      {!isBill && <RelatedTools cards={workflowCards} receipt={isReceiptMaker} />}
 
-          <div className="eyebrow" style={{ marginTop: 48 }}>Related generators &amp; templates</div>
-          <h3 style={{ fontSize: 21, marginTop: 4 }}>More trade &amp; scenario templates you can edit free.</h3>
-          <div className="tpl-grid" style={{ marginTop: 20 }}>
-            {others.map((o) => (
-              <Link key={o.slug} className="tpl-card" href={`/${o.slug}`}>
-                <div className="mono">{o.type[0].toUpperCase()}</div>
-                <div className="nm">{o.h1.replace("Free ", "").replace(" generator", "").replace(" template", "").replace(" maker", "")}</div>
-                <div className="ds">{o.type === "invoice" ? "Invoice" : o.type[0].toUpperCase() + o.type.slice(1)}</div>
-              </Link>
-            ))}
+      {!isReceiptMaker && v.slug !== "rent-receipt-maker" && (
+        <section className="band">
+          <div className="wrap">
+            <div className="eyebrow">Related generators &amp; templates</div>
+            <h3 style={{ fontSize: 21, marginTop: 4 }}>More trade &amp; scenario templates you can edit free.</h3>
+            <div className="tpl-grid" style={{ marginTop: 20 }}>
+              {others.map((o) => (
+                <Link key={o.slug} className="tpl-card" href={`/${o.slug}`}>
+                  <div className="mono">{o.type[0].toUpperCase()}</div>
+                  <div className="nm">{o.h1.replace("Free ", "").replace(" generator", "").replace(" template", "").replace(" maker", "")}</div>
+                  <div className="ds">{o.type === "invoice" ? "Invoice" : o.type[0].toUpperCase() + o.type.slice(1)}</div>
+                </Link>
+              ))}
+            </div>
+            <p className="muted" style={{ fontSize: 13.5, marginTop: 20 }}>
+              Or <Link href="/templates" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>browse all 45 templates</Link>.
+            </p>
           </div>
-          <p className="muted" style={{ fontSize: 13.5, marginTop: 20 }}>
-            Or <Link href="/templates" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>browse all 45 templates</Link>.
-          </p>
-        </div>
-      </section>
+        </section>
+      )}
     </>
   );
 }

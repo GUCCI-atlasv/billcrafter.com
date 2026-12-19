@@ -84,8 +84,10 @@ export default function GuideArticleView({ guide }) {
               {guide.embedSandbox ? <li><a href="#live-test">Live OCR sandbox</a></li> : null}
               {guide.methodology ? <li><a href="#methodology">Sample bills</a></li> : null}
               {guide.reviews ? <li><a href="#reviews">7 tools compared</a></li> : null}
-              {guide.workedExamples ? <li><a href="#examples">Worked examples</a></li> : null}
               {guide.steps ? <li><a href="#steps">Step-by-step</a></li> : null}
+              {guide.workedExamples?.length === 1 ? (
+                <li><a href={`#${guide.workedExamples[0].id}`}>{guide.workedExamples[0].title}</a></li>
+              ) : guide.workedExamples ? <li><a href="#examples">Worked examples</a></li> : null}
               {guide.faq?.length ? <li><a href="#faq">FAQ</a></li> : null}
             </ul>
           </div>
@@ -306,12 +308,13 @@ export default function GuideArticleView({ guide }) {
           {guide.workedExamples?.length ? (
             <section id="examples">
               {guide.workedExamples.map((ex) => (
-                <div key={ex.id} id={ex.id} className="guide-review-card" style={{ marginTop: 22 }}>
+                <div key={ex.id} id={ex.id} className="guide-review-card" style={{ marginTop: 22, scrollMarginTop: 120 }}>
                   <h2 style={{ marginTop: 0, fontSize: 20 }}>{ex.title}</h2>
+                  {ex.intro && <p>{ex.intro}</p>}
                   <ul>
                     {ex.rows.map(([label, desc]) => (
                       <li key={label}>
-                        <strong style={{ color: "var(--ink)" }}>{label}:</strong> {desc}
+                        <strong style={{ color: "var(--ink)" }}>{label}</strong> · {desc}
                       </li>
                     ))}
                   </ul>

@@ -1,5 +1,6 @@
 // Magic-link — step 1: create a token and email a sign-in link via Cloudflare Email Service.
 // Tokens are stored in KV so verify works even when D1 row-reads are exhausted.
+import { signupSource } from "@/lib/server/signupSource";
 import { getEnv, putMagicToken, isBanned, reqClientIp } from "@/lib/server/auth";
 import { sendEmail, isEmail, buildMagicLinkEmail, consumeEmailRateLimit } from "@/lib/server/email";
 
@@ -37,7 +38,8 @@ export async function POST(request) {
   } catch {
     return Response.json({ ok: false, error: "backend_unavailable" }, { status: 503 });
   }
-  const link = `${baseUrl}/api/auth/magic/verify?token=${token}`;
+  const entry = signupSource(request);
+  const link = `${baseUrl}/api/auth/magic/verify?token=${token}${entry ? "&entry=" + entry : ""}`;
 
   if (hasEmail) {
     const { subject, html, text } = buildMagicLinkEmail({ email: em, link });

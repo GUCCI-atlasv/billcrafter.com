@@ -6,7 +6,7 @@ import { TEMPLATES, TEMPLATE_CATEGORIES, templatesInGroup } from "@/lib/template
 
 const TITLE = `Free Invoice Templates — ${TEMPLATES.length} Editable Designs | BillCrafter`;
 const DESC = "Browse free invoice templates — plus estimate, quote and receipt templates — across styles and industries. Pick an invoice template and edit it live, no signup to download.";
-const OG_IMG = `/og?title=${encodeURIComponent(`${TEMPLATES.length} free invoice templates`)}&eyebrow=${encodeURIComponent("Template library")}`;
+const OG_IMG = `/og?title=${encodeURIComponent(`${TEMPLATES.length} free invoice, receipt, quote and estimate templates`)}&eyebrow=${encodeURIComponent("Template library")}`;
 
 export const metadata = {
   title: { absolute: TITLE },
@@ -25,18 +25,16 @@ export default function TemplatesPage() {
           <div className="wrap">
             <div className="hero-head">
               <div className="eyebrow">Template library</div>
-              <h1>Free Invoice Templates — Edit Live, Then Download</h1>
-              <p className="sub">
-                {TEMPLATES.length} free invoice, estimate, quote and receipt templates — every one is a real,
-                editable document, not a picture. No signup needed to download your first PDF.
-              </p>
-              <div className="meta">
-                <span>✓ Edit in your browser</span>
-                <span>✓ Free PDF download</span>
-                <span>✓ 12 accent colors</span>
+              <h1>Free invoice, receipt, quote and estimate templates</h1>
+              <p className="sub">Choose a document, preview the line items and edit it online.</p>
+              <div className="hero-quota" style={{ marginTop: 16, lineHeight: 1.9 }}>
+                <p>Create an invoice for your client. Need a <Link className="underline" href="/bill-generator">bill template</Link>? List each item and show what’s still due.</p>
+                <p>Already paid? <Link className="underline" href="/receipt-maker">Make a receipt</Link> or browse <Link className="underline" href="/templates/c/receipts">receipt templates</Link>.</p>
+                <p>Send a <Link className="underline" href="/quote-generator">quote</Link> or <Link className="underline" href="/estimate-generator">estimate</Link> before work begins.</p>
+                <p>Have a bill to scan? <Link className="underline" href="/invoice-ocr-scanner">Extract its line items</Link>.</p>
               </div>
             </div>
-            <div className="wrap" style={{ padding: 0 }}><TemplatesGallery /></div>
+            <TemplatesGallery />
           </div>
         </section>
 

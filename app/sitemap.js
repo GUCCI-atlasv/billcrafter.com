@@ -4,20 +4,19 @@ import { LOCALES, DEFAULT_LOCALE, INDEXABLE_HOME_LOCALES } from "@/lib/i18n";
 import { aboutUrlFor, aboutHasOwnUrl } from "@/lib/aboutI18n";
 import { OCR_TIER1_LOCALES } from "@/lib/ocrSeo";
 import { GUIDES } from "@/lib/guides";
-import { SITE_UPDATED } from "@/lib/site";
+import { SITE_UPDATED, DOCUMENTS_UPDATED } from "@/lib/site";
 import { RELEASES } from "@/lib/changelog";
 
 const BASE = "https://billcrafter.com";
 
 // Deterministic per-section content timestamps so builds without substantive
 // content changes do not mutate every URL's <lastmod>.
+const DOCUMENTS_LASTMOD = new Date(`${DOCUMENTS_UPDATED}T00:00:00Z`);
 const HOME_LASTMOD = new Date(`${SITE_UPDATED}T00:00:00Z`);
 const CHANGELOG_LASTMOD = new Date(`${RELEASES[0]?.date || SITE_UPDATED}T00:00:00Z`);
 const OCR_LASTMOD = new Date(`${SITE_UPDATED}T00:00:00Z`);
 const TEMPLATES_LASTMOD = new Date(`${SITE_UPDATED}T00:00:00Z`);
 const VERTICALS_LASTMOD = new Date("2026-11-12T00:00:00Z");
-const TERMS_LASTMOD = new Date("2026-11-14T00:00:00Z");
-const PRIVACY_LASTMOD = new Date("2026-11-15T00:00:00Z");
 const CONTACT_LASTMOD = new Date("2026-10-09T00:00:00Z");
 
 export default function sitemap() {
@@ -44,17 +43,17 @@ export default function sitemap() {
   };
 
   const staticPages = [
-    { url: `${BASE}/`, priority: 1.0, changeFrequency: "weekly", lastModified: HOME_LASTMOD },
-    { url: `${BASE}/invoice-ocr-scanner`, priority: 0.95, changeFrequency: "weekly", alternates: { languages: ocrScannerAlts }, lastModified: OCR_LASTMOD },
-    { url: `${BASE}/receipt-to-csv-converter`, priority: 0.95, changeFrequency: "weekly", alternates: { languages: receiptCsvAlts }, lastModified: OCR_LASTMOD },
-    { url: `${BASE}/invoice-to-excel-converter`, priority: 0.9, changeFrequency: "monthly", lastModified: OCR_LASTMOD },
+    { url: `${BASE}/`, priority: 1.0, changeFrequency: "weekly", lastModified: DOCUMENTS_LASTMOD },
+    { url: `${BASE}/invoice-ocr-scanner`, priority: 0.95, changeFrequency: "weekly", alternates: { languages: ocrScannerAlts }, lastModified: DOCUMENTS_LASTMOD },
+    { url: `${BASE}/receipt-to-csv-converter`, priority: 0.95, changeFrequency: "weekly", alternates: { languages: receiptCsvAlts }, lastModified: DOCUMENTS_LASTMOD },
+    { url: `${BASE}/invoice-to-excel-converter`, priority: 0.9, changeFrequency: "monthly", lastModified: DOCUMENTS_LASTMOD },
     { url: `${BASE}/guides`, priority: 0.85, changeFrequency: "weekly", lastModified: HOME_LASTMOD },
-    { url: `${BASE}/templates`, priority: 0.9, changeFrequency: "weekly", lastModified: TEMPLATES_LASTMOD },
+    { url: `${BASE}/templates`, priority: 0.9, changeFrequency: "weekly", lastModified: DOCUMENTS_LASTMOD },
     { url: `${BASE}/about`, priority: 0.5, changeFrequency: "monthly", lastModified: HOME_LASTMOD },
     { url: `${BASE}/changelog`, priority: 0.4, changeFrequency: "weekly", lastModified: CHANGELOG_LASTMOD },
     { url: `${BASE}/contact`, priority: 0.4, changeFrequency: "yearly", lastModified: CONTACT_LASTMOD },
-    { url: `${BASE}/terms`, priority: 0.3, changeFrequency: "yearly", lastModified: TERMS_LASTMOD },
-    { url: `${BASE}/privacy`, priority: 0.3, changeFrequency: "yearly", lastModified: PRIVACY_LASTMOD },
+    { url: `${BASE}/terms`, priority: 0.3, changeFrequency: "yearly", lastModified: DOCUMENTS_LASTMOD },
+    { url: `${BASE}/privacy`, priority: 0.3, changeFrequency: "yearly", lastModified: DOCUMENTS_LASTMOD },
   ];
 
   const guidePages = GUIDES.map((g) => ({
@@ -74,13 +73,13 @@ export default function sitemap() {
     url: `${BASE}/templates/${t.slug}`,
     priority: 0.7,
     changeFrequency: "monthly",
-    lastModified: TEMPLATES_LASTMOD,
+    lastModified: t.exampleId ? DOCUMENTS_LASTMOD : TEMPLATES_LASTMOD,
   }));
   const templateCategories = TEMPLATE_CATEGORIES.map((c) => ({
     url: `${BASE}/templates/c/${c.slug}`,
     priority: 0.8,
     changeFrequency: "monthly",
-    lastModified: VERTICALS_LASTMOD,
+    lastModified: TEMPLATES.some((t) => t.group === c.group && t.exampleId) ? DOCUMENTS_LASTMOD : VERTICALS_LASTMOD,
   }));
 
   // Localized home pages, each declaring its full hreflang set.

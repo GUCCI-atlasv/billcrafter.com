@@ -152,13 +152,15 @@ export async function POST(request) {
     );
   }
 
-  if (!target) {
+  // The upload notice and privacy policy cover Vertex AI only. Never send
+  // billing documents to the Gemini Developer API fallback.
+  if (!target || target.mode === "google_api_key") {
     return json(
       {
         ok: false,
         error: "ocr_unconfigured",
         message:
-          "Cloud OCR credentials are not configured on this environment yet. Try one of the 3 sample bills right below!",
+          "Cloud scanning is unavailable. Try a sample or come back later.",
         counted: false,
       },
       503

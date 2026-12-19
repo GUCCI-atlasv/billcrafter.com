@@ -20,12 +20,14 @@ function reportServerSignup() {
   const params = new URLSearchParams(window.location.search);
   const method = params.get("signup");
   if (method !== "google" && method !== "magic_link") return;
+  const trigger_source = params.get("entry") || (method === "google" ? "google_button" : "magic_link");
   params.delete("signup");
+  params.delete("entry");
   const qs = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
   let tries = 20;
   (function send() {
-    if (typeof window.gtag === "function" || tries-- <= 0) trackEvent("sign_up", { method });
+    if (typeof window.gtag === "function" || tries-- <= 0) trackEvent("sign_up", { method, trigger_source });
     else setTimeout(send, 250);
   })();
 }
@@ -36,7 +38,7 @@ const TEMPLATES = [
   ["Blank", "invoice", "blank", "B"], ["Freelance", "invoice", "freelance", "F"],
   ["Contractor", "invoice", "contractor", "C"], ["Consulting", "invoice", "consulting", "Co"],
   ["Photography", "invoice", "photography", "Ph"], ["Cleaning", "invoice", "cleaning", "Cl"],
-  ["Small business", "invoice", "smallbusiness", "Sb"], ["Receipt", "receipt", "photography", "Rc"],
+  ["Small business", "invoice", "smallbusiness", "Sb"], ["Receipt", "receipt", "completedService", "Rc"],
 ];
 
 export default function Dashboard() {
@@ -58,12 +60,17 @@ export default function Dashboard() {
       let u = null;
       try {
         const res = await fetch("/api/auth/me");
-        if (res.ok) { const d = await res.json(); if (d.user) u = d.user; else if (d.ok) { router.replace("/login"); return; } }
+        if (res.ok) {
+          const d = await res.json();
+          if (d.user) {
+            u = d.user;
+            reportServerSignup();
+          } else if (d.ok) { router.replace("/login"); return; }
+        }
       } catch {}
       if (!u) u = getUser();
       if (!u) { router.replace("/login"); return; }
       setUser(u); setUserState(u);
-      reportServerSignup();
       const [clients, items, profiles, invoices] = await Promise.all([
         listKind(u.email, "clients"), listKind(u.email, "items"), listKind(u.email, "profiles"), listKind(u.email, "invoices"),
       ]);

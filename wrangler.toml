@@ -65,5 +65,5 @@ GEMINI_MODEL = "gemini-2.5-flash"
 
 # --- Secrets (set with: wrangler secret put NAME) ---
 # GCP_SERVICE_ACCOUNT_JSON   (Google Cloud Service Account JSON for Vertex AI Gemini 2.5 Flash OCR)
-# GOOGLE_CLOUD_API_KEY       (Optional fallback API key for local dev / Express mode)
+# GOOGLE_CLOUD_API_KEY       (Optional Vertex AI key, requires GCP_PROJECT_ID)
 # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET

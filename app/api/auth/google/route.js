@@ -1,5 +1,6 @@
 // Google OAuth — step 1: redirect to Google's consent screen.
 // Supports `?mode=admin` for /admin console login using the exact same callback URI.
+import { signupSource } from "@/lib/server/signupSource";
 import { getEnv } from "@/lib/server/auth";
 
 export async function GET(request) {
@@ -26,6 +27,7 @@ export async function GET(request) {
     Location: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
   });
   headers.append("set-cookie", `g_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
-  headers.append("set-cookie", `g_flow=${mode}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
+  const entry = mode === "user" ? signupSource(request) : null;
+  headers.append("set-cookie", `g_flow=${entry || mode}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
   return new Response(null, { status: 302, headers });
 }

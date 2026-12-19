@@ -23,7 +23,7 @@ const INDUSTRIES = [
   ["/small-business-invoice-generator", "Small business"],
 ];
 
-export default function SiteFooter({ locale = DEFAULT_LOCALE }) {
+export default function SiteFooter({ locale = DEFAULT_LOCALE, currentPath }) {
   const L = (k) => t(locale, k);
   const { foot } = mktg(locale);
   const isEn = locale === DEFAULT_LOCALE;
@@ -77,14 +77,14 @@ export default function SiteFooter({ locale = DEFAULT_LOCALE }) {
             <Link href="/invoice-to-excel-converter">{foot.invoiceExcel}{enTag}</Link>
             <Link href="/quote-generator">{foot.quoteGen}{enTag}</Link>
             <Link href="/estimate-generator">{foot.estimateGen}{enTag}</Link>
-            <Link href="/receipt-maker">{foot.receiptMaker}{enTag}</Link>
-            <Link href="/bill-generator">{foot.billGen}{enTag}</Link>
+            {currentPath !== "/receipt-maker" && <Link href="/receipt-maker">{foot.receiptMaker}{enTag}</Link>}
+            {currentPath !== "/bill-generator" && <Link href="/bill-generator">{foot.billGen}{enTag}</Link>}
             <Link href="/templates">{foot.allTemplates}{enTag}</Link>
           </div>
 
           <div className="foot-col">
             <div className="foot-h">{foot.templates}{enTag}</div>
-            {INDUSTRIES.map(([href, label]) => (
+            {INDUSTRIES.filter(([href]) => href !== currentPath).map(([href, label]) => (
               <Link key={href} href={href}>
                 {label}
               </Link>
