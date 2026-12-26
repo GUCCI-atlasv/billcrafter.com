@@ -73,7 +73,9 @@ export default function sitemap() {
     url: `${BASE}/templates/${t.slug}`,
     priority: 0.7,
     changeFrequency: "monthly",
-    lastModified: t.exampleId ? DOCUMENTS_LASTMOD : TEMPLATES_LASTMOD,
+    lastModified: t.updated
+      ? new Date(`${t.updated}T00:00:00Z`)
+      : (t.exampleId ? DOCUMENTS_LASTMOD : TEMPLATES_LASTMOD),
   }));
   const templateCategories = TEMPLATE_CATEGORIES.map((c) => ({
     url: `${BASE}/templates/c/${c.slug}`,

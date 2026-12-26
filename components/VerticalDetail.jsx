@@ -58,7 +58,7 @@ function RelatedTools({ cards, receipt }) {
   );
 }
 
-function ReceiptSteps({ howTo, slug }) {
+function DocumentSteps({ howTo, slug }) {
   return (
     <section className="band" id="how" style={{ scrollMarginTop: 120 }}>
       <JsonLd data={howToSchema({ ...howTo, url: `https://billcrafter.com/${slug}#how` })} />
@@ -73,12 +73,14 @@ function ReceiptSteps({ howTo, slug }) {
             </li>
           ))}
         </ol>
-        <p className="muted" style={{ fontSize: 14, marginTop: 28 }}>
-          Already have a paper receipt?{" "}
-          <Link href="/receipt-to-csv-converter" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
-            Scan it to a spreadsheet
-          </Link>.
-        </p>
+        {slug === "receipt-maker" && (
+          <p className="muted" style={{ fontSize: 14, marginTop: 28 }}>
+            Already have a paper receipt?{" "}
+            <Link href="/receipt-to-csv-converter" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+              Scan it to a spreadsheet
+            </Link>.
+          </p>
+        )}
       </div>
     </section>
   );
@@ -128,6 +130,8 @@ export default function VerticalDetail({ v }) {
   const isBill = v.slug === "bill-generator";
   const isReceiptMaker = v.slug === "receipt-maker";
   const isPhotography = v.slug === "photography-invoice-template";
+  const isHandymanInvoice = v.slug === "handyman-invoice-template";
+  const isHandymanReceipt = v.slug === "handyman-receipt-template";
   const workflowCards = (isReceiptMaker ? RECEIPT_TOOLS : CORE_WORKFLOW)
     .map((item) => item.slug === v.slug ? CORE_FALLBACK_BY_SLUG[v.slug] : item)
     .filter(Boolean);
@@ -158,6 +162,7 @@ export default function VerticalDetail({ v }) {
   // it can surface as sitelinks in the search result.
   const toc = [
     (isBill || isReceiptMaker || isPhotography) && ["examples", isPhotography ? "Sample invoice" : "Examples"],
+    v.slug === "quote-generator" && ["comparison", "Sample quote & comparison"],
     isBill && ["comparison", "Compare documents"],
     isBill && ["more", "Related tools"],
     v.howTo && ["how", v.howTo.name],
@@ -184,7 +189,7 @@ export default function VerticalDetail({ v }) {
       <VerticalExamples slug={v.slug} />
       {isPhotography && <PhotographyExample v={v} />}
       {isBill && <RelatedTools cards={workflowCards} />}
-      {v.howTo && <ReceiptSteps howTo={v.howTo} slug={v.slug} />}
+      {v.howTo && <DocumentSteps howTo={v.howTo} slug={v.slug} />}
 
       {/* The generic diagram shows website design lines and a full payment.
           Focused guides use the actual examples and checklist instead. */}
@@ -222,6 +227,15 @@ export default function VerticalDetail({ v }) {
                 <li key={i} style={{ fontSize: 14.5 }}><Check />{i}</li>
               ))}
             </ul>
+            {(isHandymanInvoice || isHandymanReceipt) && (
+              <p className="muted" style={{ fontSize: 14, marginTop: 28, maxWidth: 640 }}>
+                {isHandymanInvoice ? "Printing a bill for several repairs? The " : "Still waiting for payment? Use the "}
+                <Link href="/templates/handyman-ruled" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
+                  ruled handyman invoice template
+                </Link>
+                {isHandymanInvoice ? " separates each charge with a line." : " to request payment for the work."}
+              </p>
+            )}
           </div>
         </section>
       )}

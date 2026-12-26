@@ -3,9 +3,10 @@ import Link from "next/link";
 import SiteNav from "@/components/SiteNav";
 import SiteFooter from "@/components/SiteFooter";
 import InvoiceEditor from "@/components/InvoiceEditor";
+import JsonLd, { articleSchema, faqSchema } from "@/components/JsonLd";
 import TemplateDetail from "@/components/TemplateDetail";
 import TemplateExampleButton from "@/components/TemplateExampleButton";
-import { TEMPLATES, getTemplate, templateImage } from "@/lib/templates";
+import { TEMPLATES, TEMPLATE_GUIDES, getTemplate, templateImage } from "@/lib/templates";
 
 export function generateStaticParams() {
   return TEMPLATES.map((t) => ({ slug: t.slug }));
@@ -28,17 +29,20 @@ export async function generateMetadata({ params }) {
   const { slug } = await params;
   const t = getTemplate(slug);
   if (!t) return {};
-  const metaTitle = templateMetaTitle(t);
+  const guide = TEMPLATE_GUIDES[t.slug];
+  const metaTitle = guide ? `${guide.title} — BillCrafter` : templateMetaTitle(t);
+  const socialDescription = guide?.description || t.blurb;
   return {
     title: { absolute: metaTitle },
-    description: `${t.blurb} A free, editable ${(t.docType || "invoice")} template in the ${t.style} layout, pre-filled for ${t.group.toLowerCase()} work. Edit in your browser and download a PDF — no signup.`,
+    description: guide?.description || `${t.blurb} A free, editable ${(t.docType || "invoice")} template in the ${t.style} layout, pre-filled for ${t.group.toLowerCase()} work. Edit in your browser and download a PDF — no signup.`,
     alternates: { canonical: `/templates/${t.slug}` },
     openGraph: {
-      title: metaTitle, description: t.blurb, type: "article",
+      title: metaTitle, description: socialDescription, type: "article",
+      ...(guide && { url: `/templates/${t.slug}`, modifiedTime: t.updated }),
       images: [{ url: templateImage(t), width: 1200, height: 630, alt: metaTitle }],
     },
     twitter: {
-      card: "summary_large_image", title: metaTitle, description: t.blurb,
+      card: "summary_large_image", title: metaTitle, description: socialDescription,
       images: [templateImage(t)],
     },
   };
@@ -48,16 +52,24 @@ export default async function TemplatePage({ params }) {
   const { slug } = await params;
   const t = getTemplate(slug);
   if (!t) notFound();
+  const guide = TEMPLATE_GUIDES[t.slug];
+  const heading = guide?.h1 || (t.slug === "photography-elegant" ? "Photography invoice – Elegant" : `${t.name} template`);
   return (
     <>
+      {guide && (
+        <>
+          <JsonLd data={articleSchema({ headline: heading, description: guide.description, dateModified: t.updated, url: `https://billcrafter.com/templates/${t.slug}` })} />
+          <JsonLd data={faqSchema(guide.faq)} />
+        </>
+      )}
       <SiteNav />
       <main>
         <section className="hero">
           <div className="wrap">
             <div className="hero-head">
               <div style={{ marginBottom: 8 }}><Link className="link-text" href="/templates">← All templates</Link></div>
-              <h1>{t.slug === "photography-elegant" ? "Photography invoice – Elegant" : `${t.name} template`}</h1>
-              <p className="sub">{t.blurb}{!t.exampleId && " Edit it below and download your first PDF without an account."}</p>
+              <h1>{heading}</h1>
+              <p className="sub">{guide?.description || t.blurb}{!guide && !t.exampleId && " Edit it below and download your first PDF without an account."}</p>
               {t.exampleId && (
                 <div className="hero-cta">
                   <TemplateExampleButton t={t} />
@@ -70,7 +82,7 @@ export default async function TemplatePage({ params }) {
             </div>
           </div>
         </section>
-        <TemplateDetail t={t} />
+        <TemplateDetail t={t} guide={guide} />
       </main>
       <SiteFooter />
     </>

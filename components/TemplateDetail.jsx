@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { TYPES, SCENARIOS } from "@/lib/invoice";
 import { TEMPLATES, catSlug } from "@/lib/templates";
+import { Byline } from "./ContentMeta";
 import { TemplateCaption } from "./TemplatePreview";
 
 const STYLE_NOTES = {
@@ -62,14 +63,112 @@ const GUIDE_BY_DOCTYPE = {
   receipt: { href: "/receipt-maker", label: "Receipt maker & payment proof guide" },
 };
 
-export default function TemplateDetail({ t }) {
-  const related = TEMPLATES.filter((x) => x.slug !== t.slug && x.group === t.group).slice(0, 6);
+function TemplateGuide({ t, guide }) {
+  return (
+    <>
+      <div className="eyebrow">Worked example in USD</div>
+      <h2>{guide.heading}</h2>
+      <div className="features" style={{ marginTop: 20 }}>
+        {guide.sections.map(([title, body]) => (
+          <div className="feature" key={title}>
+            <h3>{title}</h3>
+            <p>{body}</p>
+          </div>
+        ))}
+      </div>
+      <p className="lead" style={{ marginTop: 20 }}>
+        {t.docType === "receipt" ? (
+          <>For cash payments, deposits and other examples, open the <Link className="link-text underline" href="/receipt-maker">receipt maker</Link>.</>
+        ) : (
+          <>
+            For help billing a job, see the <Link className="link-text underline" href="/handyman-invoice-template">handyman invoice template</Link>.{" "}
+            Once you receive payment, use the <Link className="link-text underline" href="/handyman-receipt-template">handyman receipt template</Link>.
+          </>
+        )}
+      </p>
+      <div style={{ marginTop: 34, maxWidth: 760 }}>
+        <h2>Common questions</h2>
+        {guide.faq.map(([question, answer], i) => (
+          <details className="faq" key={question} open={i === 0}>
+            <summary><h3>{question}</h3></summary>
+            <p>{answer}</p>
+          </details>
+        ))}
+        <Byline updated={t.updated} />
+      </div>
+    </>
+  );
+}
+
+function TemplateSpecification({ t }) {
   const scen = SCENARIOS[t.scenario] || SCENARIOS.blank;
   const styleInfo = STYLE_NOTES[t.style] || STYLE_NOTES.modern;
   const sections = (scen.items || []).filter((i) => i.section !== undefined).map((i) => i.section);
   const lineItems = (scen.items || []).filter((i) => i.section === undefined);
   const sampleTitles = lineItems.map((i) => i.desc).filter(Boolean).slice(0, 3);
   const docLabel = (TYPES[t.docType] || TYPES.invoice).word.toLowerCase();
+  return (
+    <>
+      <div className="eyebrow">Template specification</div>
+      <h2>Inside the {t.exampleId ? styleInfo.label : t.name} {docLabel} template</h2>
+      <div className="features" style={{ marginTop: 20 }}>
+        <div className="feature">
+          <h3>{styleInfo.label} layout &amp; print fit</h3>
+          <p>{styleInfo.summary}</p>
+        </div>
+        {t.exampleId ? (
+          <>
+            <div className="feature">
+              <h3>{t.docType === "receipt" ? "Service date and payment date" : "Three separate charges"}</h3>
+              <p>{t.docType === "receipt"
+                ? "The service period shows when the cleaning took place. “Paid on” shows when the bank transfer arrived."
+                : "The shoot has a flat fee, retouching is priced per image and the one-year print license has its own line."}</p>
+            </div>
+            <div className="feature">
+              <h3>Original sample (USD)</h3>
+              <p><TemplateCaption t={t} /></p>
+              <p>{t.docType === "receipt"
+                ? "For a partial payment, enter only what you received."
+                : "Record a deposit only once it arrives. Changing the image count updates the balance and leaves the payment intact."}</p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="feature">
+              <h3>Pre-filled structure ({lineItems.length} sample {lineItems.length === 1 ? "row" : "rows"})</h3>
+              <p>
+                {sections.length > 0
+                  ? `Grouped into ${sections.join(" and ")} sections with automatic subtotals. `
+                  : ""}
+                {sampleTitles.length > 0
+                  ? `Starts with examples like ${sampleTitles.join(", ")}. `
+                  : ""}
+                {scen.timesheet ? "Includes a dated timesheet column and total-hours summary. " : ""}
+                {scen.jobAddr ? "Includes a separate Job Site / Service Address block. " : ""}
+                {scen.svc ? "Pre-configured with Service Period dates and visit frequency. " : ""}
+                {!sections.length && !scen.timesheet && !scen.jobAddr && !scen.svc
+                  ? "Includes itemized description, quantity, unit rate, per-line tax toggle, and payment notes."
+                  : ""}
+              </p>
+            </div>
+            <div className="feature">
+              <h3>Tax, currency &amp; terms defaults</h3>
+              <p>
+                {scen.tax > 0
+                  ? `Opens with a sample ${scen.tax}% tax rate and per-line taxable toggles so you can separate taxed materials or parts from non-taxed labor.`
+                  : "Opens with a 0% default tax rate — enter any VAT, GST, or sales tax rate and mark individual lines taxable as needed."}{" "}
+                {scen.notes ? `Sample terms: “${scen.notes}”` : ""}
+              </p>
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+export default function TemplateDetail({ t, guide }) {
+  const related = TEMPLATES.filter((x) => x.slug !== t.slug && x.group === t.group).slice(0, 6);
   const guideLink =
     (t.docType !== "invoice" && GUIDE_BY_DOCTYPE[t.docType]) ||
     GUIDE_BY_SCENARIO[t.scenario] ||
@@ -78,60 +177,7 @@ export default function TemplateDetail({ t }) {
   return (
     <section className="band">
       <div className="wrap">
-        <div className="eyebrow">Template specification</div>
-        <h2>Inside the {t.exampleId ? styleInfo.label : t.name} {docLabel} template</h2>
-        <div className="features" style={{ marginTop: 20 }}>
-          <div className="feature">
-            <h3>{styleInfo.label} layout &amp; print fit</h3>
-            <p>{styleInfo.summary}</p>
-          </div>
-          {t.exampleId ? (
-            <>
-              <div className="feature">
-                <h3>{t.docType === "receipt" ? "Service date and payment date" : "Three separate charges"}</h3>
-                <p>{t.docType === "receipt"
-                  ? "The service period shows when the cleaning took place. “Paid on” shows when the bank transfer arrived."
-                  : "The shoot has a flat fee, retouching is priced per image and the one-year print license has its own line."}</p>
-              </div>
-              <div className="feature">
-                <h3>Original sample (USD)</h3>
-                <p><TemplateCaption t={t} /></p>
-                <p>{t.docType === "receipt"
-                  ? "For a partial payment, enter only what you received."
-                  : "Record a deposit only once it arrives. Changing the image count updates the balance and leaves the payment intact."}</p>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="feature">
-                <h3>Pre-filled structure ({lineItems.length} sample {lineItems.length === 1 ? "row" : "rows"})</h3>
-                <p>
-                  {sections.length > 0
-                    ? `Grouped into ${sections.join(" and ")} sections with automatic subtotals. `
-                    : ""}
-                  {sampleTitles.length > 0
-                    ? `Starts with examples like ${sampleTitles.join(", ")}. `
-                    : ""}
-                  {scen.timesheet ? "Includes a dated timesheet column and total-hours summary. " : ""}
-                  {scen.jobAddr ? "Includes a separate Job Site / Service Address block. " : ""}
-                  {scen.svc ? "Pre-configured with Service Period dates and visit frequency. " : ""}
-                  {!sections.length && !scen.timesheet && !scen.jobAddr && !scen.svc
-                    ? "Includes itemized description, quantity, unit rate, per-line tax toggle, and payment notes."
-                    : ""}
-                </p>
-              </div>
-              <div className="feature">
-                <h3>Tax, currency &amp; terms defaults</h3>
-                <p>
-                  {scen.tax > 0
-                    ? `Opens with a sample ${scen.tax}% tax rate and per-line taxable toggles so you can separate taxed materials or parts from non-taxed labor.`
-                    : "Opens with a 0% default tax rate — enter any VAT, GST, or sales tax rate and mark individual lines taxable as needed."}{" "}
-                  {scen.notes ? `Sample terms: “${scen.notes}”` : ""}
-                </p>
-              </div>
-            </>
-          )}
-        </div>
+        {guide ? <TemplateGuide t={t} guide={guide} /> : <TemplateSpecification t={t} />}
 
         {related.length > 0 && (
           <div style={{ marginTop: 42 }}>
@@ -152,7 +198,7 @@ export default function TemplateDetail({ t }) {
         <p className="muted" style={{ fontSize: 13.5, marginTop: 22 }}>
           See all <Link href={`/templates/c/${catSlug(t.group)}`} style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>{t.group} templates</Link>,{" "}
           <Link href="/templates" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>browse all {TEMPLATES.length} templates</Link>
-          {guideLink ? (
+          {!guide && guideLink ? (
             <>
               , or read our{" "}
               <Link href={guideLink.href} style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
@@ -162,10 +208,12 @@ export default function TemplateDetail({ t }) {
           ) : null}
           .
         </p>
-        <p className="muted" style={{ fontSize: 13.5, marginTop: 8 }}>
-          The sample business, prices, tax rate, payment terms and any late fee are placeholders. Replace them with
-          what you agreed with your client — tax and late-fee rules vary by country and state.
-        </p>
+        {!guide && (
+          <p className="muted" style={{ fontSize: 13.5, marginTop: 8 }}>
+            The sample business, prices, tax rate, payment terms and any late fee are placeholders. Replace them with
+            what you agreed with your client — tax and late-fee rules vary by country and state.
+          </p>
+        )}
       </div>
     </section>
   );

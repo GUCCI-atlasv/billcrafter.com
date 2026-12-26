@@ -65,17 +65,24 @@ export default function InvoiceEditor({ initialType = "invoice", initialScenario
   // 2026-08 fix reopens as "gross" so it still shows the figures on the PDF the
   // client received; the user can convert it deliberately from the sheet.
   const [taxMode, setTaxMode] = useState("net");
-  // Dated examples can be rendered at build time, without a flash of a blank
-  // document or a time-dependent hydration mismatch.
-  const [prefill] = useState(() => SCENARIOS[initialScenario]?.issueDate && !initialSnapshot
-    ? scenarioDraft(initialScenario, initialType, initialStyle, initialAccent, localeCurrency(locale)) : null);
+  // Render worked examples with the same amounts as the guide. Keep relative
+  // dates blank until mount so prerendered pages never show the build date.
+  const [prefill] = useState(() => {
+    const sample = SCENARIOS[initialScenario];
+    if (initialSnapshot || !sample || (!sample.issueDate && sample.previewType !== initialType)) return null;
+    const draft = scenarioDraft(initialScenario, initialType, initialStyle, initialAccent, localeCurrency(locale));
+    if (!draft) return null;
+    draft.f.issueDate = sample.issueDate || "";
+    draft.f.dueDate = sample.dueDate || "";
+    return draft;
+  });
   const [items, setItems] = useState(prefill?.items || [blankItem()]);
   const [adj, setAdj] = useState(prefill?.adj || EMPTY_ADJUSTMENTS);
   const [f, setF] = useState(prefill?.f || { ...EMPTY_FIELDS, invNo: TYPES[initialType].prefix + "-0001" });
   // Job photos on the document (before/after shots) and an optional milestone
   // payment schedule — both live on the sheet so they export with it.
   const [photos, setPhotos] = useState([]);      // [{ src, cap }]
-  const [schedule, setSchedule] = useState([]);  // [{ label, due, amount }]
+  const [schedule, setSchedule] = useState(prefill?.schedule || []);  // [{ label, due, amount }]
   const [user, setUser] = useState(null);
   const [history, setHistory] = useState([]);
   const [authOpen, setAuthOpen] = useState(false);

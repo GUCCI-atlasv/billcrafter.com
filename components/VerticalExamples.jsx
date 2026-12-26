@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { money, roundMoney } from "@/lib/invoice";
+import { computeTotals, money, roundMoney, SCENARIOS } from "@/lib/invoice";
 import { BILL_EXAMPLES, RECEIPT_EXAMPLES } from "@/lib/verticalExamples";
 import { fmtDate } from "@/lib/site";
 
@@ -78,50 +78,64 @@ function loadIntoEditor({ snapshot, id: exampleId }) {
   window.dispatchEvent(new CustomEvent("bc:load-example", { detail: { snapshot, exampleId } }));
 }
 
+function Itemization({ example: { id, snapshot, totals } }) {
+  const { items, adj, f, currency } = snapshot;
+  const format = (amount) => money(amount, currency);
+  return (
+    <>
+      {f.svcFrom && (
+        <p className="muted" style={{ fontSize: 13 }}>
+          Service on <time dateTime={f.svcFrom}>{fmtDate(f.svcFrom)}</time> · {f.svcScope}
+        </p>
+      )}
+      <div className="vex-lines">
+        {items.map((item) => (
+          <div className="vex-line" key={item.desc}>
+            <span>
+              {item.desc}
+              {item.qty !== 1 && <> · {item.qty} × {format(item.rate)}</>}
+            </span>
+            <strong>{format(roundMoney(item.qty * item.rate))}</strong>
+          </div>
+        ))}
+      </div>
+      {adj.taxRate > 0 && (
+        <>
+          <div className="vex-line"><span>Subtotal</span><span>{format(totals.subtotal)}</span></div>
+          <div className="vex-line">
+            <span>Tax ({adj.taxRate}%{id === "bill_repair" ? " on SSD only" : ""})</span>
+            <span>{format(totals.taxAmt)}</span>
+          </div>
+        </>
+      )}
+      <div className="vex-line"><span>Total</span><span>{format(totals.total)}</span></div>
+    </>
+  );
+}
+
 function ExampleCard({ example }) {
   const { id, title, snapshot, totals } = example;
-  const { type, items, adj, f, currency } = snapshot;
+  const { type, adj, f, currency } = snapshot;
   const receipt = type === "receipt";
   const format = (amount) => money(amount, currency);
-  const status = receipt ? (snapshot.stamp === "paid" ? "Paid in full" : "Deposit received") : null;
   return (
     <article className="vex-card" aria-labelledby={id}>
       <div>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h3 id={id} style={{ fontSize: 16.5 }}>{title}</h3>
-          {status && <span className="badge">{status}</span>}
-        </div>
-        {receipt && (
-          <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
-            {f.payMethod} · Received <time dateTime={f.dueDate}>{fmtDate(f.dueDate)}</time>
-          </p>
-        )}
-        {f.svcFrom && (
-          <p className="muted" style={{ fontSize: 13 }}>
-            Service on <time dateTime={f.svcFrom}>{fmtDate(f.svcFrom)}</time> · {f.svcScope}
-          </p>
-        )}
-        <div className="vex-lines">
-          {items.map((item) => (
-            <div className="vex-line" key={item.desc}>
-              <span>
-                {item.desc}
-                {item.qty !== 1 && <> · {item.qty} × {format(item.rate)}</>}
-              </span>
-              <strong>{format(roundMoney(item.qty * item.rate))}</strong>
-            </div>
-          ))}
-        </div>
-        {adj.taxRate > 0 && (
+        <h3 id={id} style={{ fontSize: 16.5 }}>{title}</h3>
+        {receipt ? (
           <>
-            <div className="vex-line"><span>Subtotal</span><span>{format(totals.subtotal)}</span></div>
-            <div className="vex-line">
-              <span>Tax ({adj.taxRate}%{id === "bill_repair" ? " on SSD only" : ""})</span>
-              <span>{format(totals.taxAmt)}</span>
-            </div>
+            <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+              {f.payMethod} · Received <time dateTime={f.dueDate}>{fmtDate(f.dueDate)}</time>
+            </p>
+            <details style={{ marginBottom: 10 }}>
+              <summary style={{ cursor: "pointer", padding: "12px 0", color: "var(--brand-ink)", fontWeight: 600 }}
+                aria-describedby={id}>
+                View itemized receipt
+              </summary>
+              <Itemization example={example} />
+            </details>
           </>
-        )}
-        <div className="vex-line"><span>Total</span><span>{format(totals.total)}</span></div>
+        ) : <Itemization example={example} />}
         {adj.paid > 0 && (
           <div className="vex-line"><span>Amount received</span><span>{format(adj.paid)}</span></div>
         )}
@@ -200,11 +214,11 @@ export default function VerticalExamples({ slug }) {
             ))}
           </div>
           <p className="muted" style={{ fontSize: 13.5, marginTop: 18 }}>
-            Need a fixed-price commitment instead of a projection? Switch to our{" "}
+            Ready to offer a fixed price? Use the{" "}
             <Link href="/quote-generator" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
-              free quote generator
+              free quotation generator
             </Link>{" "}
-            or{" "}
+            or start a new job with the{" "}
             <Link href="/contractor-estimate-generator" style={{ color: "var(--brand-ink)", textDecoration: "underline" }}>
               contractor estimate template
             </Link>
@@ -216,16 +230,42 @@ export default function VerticalExamples({ slug }) {
   }
 
   if (slug === "quote-generator") {
+    const { items, tax, deposit, validDays } = SCENARIOS.quote;
+    const { total, depositAmt } = computeTotals(items, {
+      taxRate: tax, depositVal: deposit.val, depositType: deposit.type,
+    });
     return (
-      <section className="band alt" id="comparison">
+      <section className="band alt" id="comparison" style={{ scrollMarginTop: 120 }}>
         <div className="wrap">
-          <div className="eyebrow">Quote vs. Estimate vs. Invoice</div>
-          <h2>Which pricing document should you send right now?</h2>
-          <p className="lead" style={{ maxWidth: 720 }}>
-            Sending an “estimate” when the client needs a fixed budget sign-off — or calling a rough ballpark a
-            “quote” — causes avoidable friction. Here is how the three documents differ in practice:
-          </p>
-          <div className="guide-table-wrap" style={{ marginTop: 22 }}>
+          <div className="eyebrow">Sample quotation · USD</div>
+          <h2>How to quote a website redesign</h2>
+          <div className="vex-grid">
+            <div className="vex-card">
+              <h3>Fixed price for six pages and two rounds of revisions</h3>
+              <div className="vex-lines">
+                {items.map((item) => (
+                  <div className="vex-line" key={item.desc}>
+                    <span>{item.desc}</span>
+                    <strong>{money(roundMoney(item.rate * item.qty))}</strong>
+                  </div>
+                ))}
+              </div>
+              <div className="vex-total"><span>Quoted total</span><span>{money(total)}</span></div>
+            </div>
+            <div className="vex-card">
+              <h3>Payment schedule</h3>
+              <p>
+                The client has {validDays} days to accept. A {deposit.val}% deposit of {money(depositAmt)} reserves
+                the start date. The remaining {money(roundMoney(total - depositAmt))} is due at handover.
+              </p>
+              <p className="muted">
+                If you change the price, update both milestone amounts so they add up to the new total.
+              </p>
+              <a className="btn btn-line" href="#editor">Edit your quotation</a>
+            </div>
+          </div>
+          <h3 id="quote-comparison" style={{ marginTop: 32 }}>When should you send a quote, estimate or invoice?</h3>
+          <div className="guide-table-wrap" role="region" tabIndex={0} aria-labelledby="quote-comparison">
             <table className="guide-table">
               <thead>
                 <tr>
@@ -245,7 +285,7 @@ export default function VerticalExamples({ slug }) {
                 <tr>
                   <td><strong>Can the price change?</strong></td>
                   <td>Fixed for the exact scope until expiration</td>
-                  <td>Good-faith projection (±10–20% if conditions vary)</td>
+                  <td>May change as you confirm quantities and scope</td>
                   <td>Final amount owed for delivered work</td>
                 </tr>
                 <tr>
@@ -255,10 +295,10 @@ export default function VerticalExamples({ slug }) {
                   <td>Payment Due Date (e.g. Net 14 / Net 30)</td>
                 </tr>
                 <tr>
-                  <td><strong>Accounting impact</strong></td>
-                  <td>Not booked as revenue yet</td>
-                  <td>Not booked as revenue yet</td>
-                  <td>Recorded as Accounts Receivable / Sale</td>
+                  <td><strong>What the client does next</strong></td>
+                  <td>Confirms the scope and accepts the price</td>
+                  <td>Reviews the likely cost and outstanding choices</td>
+                  <td>Pays the balance by the due date</td>
                 </tr>
               </tbody>
             </table>

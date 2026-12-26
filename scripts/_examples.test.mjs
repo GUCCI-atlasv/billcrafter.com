@@ -100,3 +100,31 @@ test("switching a general work preset to a receipt omits payment requests", () =
   assert.match(handyman.f.notes, /90 days/);
   assert.doesNotMatch(handyman.f.notes, /paid in full|balance|\$0/iu);
 });
+
+test("the retail receipt and the service receipt open distinct layouts and transactions", () => {
+  const retail = getTemplate("receipt-compact");
+  const draft = scenarioDraft(retail.scenario, retail.docType, retail.style, retail.accent, "USD");
+  assert.equal(draft.tpl, "compact");
+  assert.equal(draft.f.payMethod, "Card");
+  assert.deepEqual(amounts(draft), [389.7, 389.7, 0, 29.7]);
+  assert.notEqual(retail.scenario, getTemplate("receipt-modern").scenario);
+});
+
+test("the sample quotation requests a deposit and its two milestones cover the price", () => {
+  const v = getVertical("quote-generator");
+  const draft = scenarioDraft(v.scenario, v.type, v.style, undefined, "USD");
+  assert.deepEqual(amounts(draft), [3900, 0, 3900, 0]);
+  assert.equal(computeTotals(draft.items, draft.adj).depositAmt, 1950);
+  assert.deepEqual(draft.schedule.map((row) => row.amount), [1950, 1950]);
+});
+
+test("the ruled layout matches the handyman invoice and the receipt is a paid job", () => {
+  const invoice = getVertical("handyman-invoice-template");
+  const ruled = getTemplate("handyman-ruled");
+  const receipt = getVertical("handyman-receipt-template");
+  assert.equal(ruled.scenario, invoice.scenario);
+  assert.equal(ruled.style, "ruled");
+  const job = (v) => scenarioDraft(v.scenario, v.type || v.docType, v.style, v.accent, "USD");
+  assert.deepEqual(amounts(job(ruled)), [316.38, 0, 316.38, 6.38]);
+  assert.deepEqual(amounts(job(receipt)), [362.05, 362.05, 0, 5.55]);
+});
